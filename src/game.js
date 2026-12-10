@@ -3,7 +3,7 @@
   'use strict';
   const D=await window.XB_SOURCE_READY,E=window.XBEngine,C=D.characters;
   // Optional developer comparison links; defaults remain in characters.json.
-  document.body.dataset.buildVersion=D.manifest.version;document.querySelector('.version').textContent='v'+D.manifest.version;
+  document.body.dataset.buildVersion=D.manifest.version;document.title='X鳥迷宮 v'+D.manifest.version+'｜ふたり、迷宮。';document.querySelectorAll('[data-build-version]:not(body),.version').forEach(el=>el.textContent='v'+D.manifest.version);
   const previewParams=new URLSearchParams(location.search);
   const development=window.XB_DEV_MODE===true||previewParams.get('dev')==='1';
   if([1,1.5,1.75,2].includes(Number(previewParams.get('hallScale'))))C.rendering.hallScale=Number(previewParams.get('hallScale'));
@@ -23,7 +23,7 @@
   }
   const sceneKey=key=>key.match(/^(?:ground|gate|extra-gate|prop|chest|quiz|scenery|foreground)-([A-Z]+)(?:-|$)/)?.[1];
   const initialPaths=Object.fromEntries(Object.entries(paths).filter(([key])=>!sceneKey(key)||sceneKey(key)==='HUB'));
-  const images=await E.loadImages(initialPaths,(n,total)=>XBLoading.progress(15+60*n/total,'素材 '+n+' / '+total));
+  const images=await XBLoading.retry(()=>E.loadImages(initialPaths,(n,total)=>XBLoading.progress(15+60*n/total,'素材 '+n+' / '+total)),'読み込み中…');
   const loadedRegions=new Set(),regionLoads=new Map();
   function validateRegion(region){
     const im=images['ground-'+region.id],b=region.background;
@@ -31,6 +31,7 @@
     const fg=images['foreground-'+region.id];if(fg&&(fg.width!==region.worldWidth||fg.height!==region.worldHeight))images['foreground-'+region.id]=null;
     if(im.width!==b.expectedWidth||im.height!==b.expectedHeight)throw Error(region.id+' background dimensions do not match scene settings');
   }
+  function releaseRegion(id){if(id==='HUB'||id===m.id||!loadedRegions.has(id))return;for(const key of Object.keys(images))if(sceneKey(key)===id){for(const tile of images[key]?.worldTiles||[])tile.source.close?.();delete images[key]}loadedRegions.delete(id);regionLoads.delete(id);E.releaseNavigation?.(D.regions[id]);record('region-resources-released',{id})}
   async function prepareRegion(id,initial=false){
     if(loadedRegions.has(id))return;if(regionLoads.has(id))return regionLoads.get(id);
     const pending=(async()=>{
@@ -46,7 +47,7 @@
   await prepareRegion('HUB',true);
   const renderer=new E.Renderer($('game'),m,images,C);renderer.fog=new XBFog(D,renderer);
   const persistent=new XBProgress.Store(D,development),progressView=new XBProgress.View(persistent,renderer);
-  let developmentPaused=development&&window.XB_TEST_PAUSED===true;
+  let developmentPaused=development&&window.XB_TEST_PAUSED===true,backgroundPaused=document.hidden,activePlaySeconds=0;
   const partySpace=new E.PartySpacing();renderer.partySpace=partySpace;
   let followerTrail,companions=null,treasures=null,dungeon=null,cooperation=null,pendingLeaderSwitch=false,lastLeaderControlKey=null;
   let state,dialogue=[],afterDialogue=null,dialogueOptions=null,keys=[],touchDir=null,lastTime=0,timers=[],session=0,infoReturn=null,hallProgress=null,hallProgressAttempt=null;
@@ -57,7 +58,8 @@
   camera.onLock=()=>{if(state){cancelContactStep(true);clearInput();stopActors();companions?.clearIdle()}};camera.onUnlock=()=>{clearInput();$('cameraSkip').hidden=true};
   $('cameraSkip').onclick=()=>camera.skip();
   const sound=new XBSound(record,D.sounds);progressView.sound=sound;addEventListener('pointerdown',()=>sound.unlock(true),{passive:true});addEventListener('keydown',()=>sound.unlock(true));
-  function later(fn,ms){const token=session;timers.push(setTimeout(()=>{if(token===session)fn()},ms))}
+  function later(fn,ms){timers.push({fn,remaining:ms/1000,token:session})}
+  function tickTimers(dt){const due=[];for(const task of timers){task.remaining-=dt;if(task.remaining<=0)due.push(task)}timers=timers.filter(task=>task.remaining>0);for(const task of due)if(task.token===session)task.fn()}
   function person(id,p){return {id,...E.center(p),dir:0,moving:false,animationMs:0,frame:C.characters[id].idleFrame}}
   function resetTrail(seed=null,fit=false){partySpace.reset();
     followerTrail=new E.FollowerTrail(m,state.leader,state.follower,renderer.normalFollowDistance(m),state.gateOpen,seed);
@@ -67,17 +69,18 @@
     }
     state.trail=followerTrail.points.map(p=>({...p}));
   }
-  function clearInput(){keys=[];touchDir=null;document.querySelectorAll('[data-dir]').forEach(b=>b.classList.remove('active'))}
+  function clearInput(){keys=[];touchDir=null;window.XBMobileUI?.clearTouch();document.querySelectorAll('[data-dir]').forEach(b=>b.classList.remove('active'))}
   function close(){if(state){state.speaker=null;state.expression=null}overlay.className='overlay';overlay.innerHTML='';clearInput();syncCommunication()}
   function show(html,type=''){clearInput();overlay.className='overlay open '+type;overlay.innerHTML=html;const button=overlay.querySelector('button:not(:disabled)');button?.focus({preventScroll:true})}
   function card(content){return '<div class="card">'+content+'</div>'}
+  function partyReady(){return !companions?.blocksParty()&&!cooperation?.partyRejoining()}
   function partyIndependent(){return companions?.independent()||dungeon?.solo()||cooperation?.independent()}
   function reset(title=false){camera.cancel(true);
     hallProgress=null;hallProgressAttempt=null;
     if(state&&['loading','load-error'].includes(state.phase)){XBLoading.begin('大広間へ戻る');XBLoading.finish()}
     const resumeC=cooperation?.shouldResume(),resumeD=dungeon?.shouldResume();if(dungeon?.active())dungeon.capture();
     companions?.sceneReset();treasures?.cancelContinuation();
-    session++;pendingLeaderSwitch=false;timers.forEach(clearTimeout);timers=[];clearInput();dialogue=[];afterDialogue=null;infoReturn=null;
+    session++;pendingLeaderSwitch=false;timers=[];clearInput();dialogue=[];afterDialogue=null;infoReturn=null;
     $('areaTag').classList.remove('show');$('toast').classList.remove('show');
     selectedLeader=D.events.initialLeader;
     progress=Object.fromEntries(Object.entries(D.regions).filter(([id,r])=>id!=='HUB'&&r.status==='active').map(([id,r])=>[id,{gateOpen:false,chosen:null,completed:false}]));
@@ -94,17 +97,17 @@
     if(id!=='C'&&cooperation?.memoryReturnLocked()){cooperation.blocksMemoryReturn({y:975});return false}
     if(!loadedRegions.has(id)){
       const token=session;state.phase='loading';close();XBLoading.begin('迷宮 '+id+' を読み込み中');
-      return prepareRegion(id).then(()=>{if(token!==session)return false;const result=enterRegion(id,arrival,followerArrival,options);XBLoading.finish();return result}).catch(error=>{if(token===session){state.phase='load-error';XBLoading.fail(error.message,()=>enterRegion(id,arrival,followerArrival,options))}return false});
+      return prepareRegion(id).then(()=>{if(token!==session)return false;const result=enterRegion(id,arrival,followerArrival,options);XBLoading.finish();return result}).catch(error=>{if(token===session){state.phase='load-error';XBLoading.fail('読み込みに失敗しました。',()=>enterRegion(id,arrival,followerArrival,options))}return false});
     }
 
     if(dungeon?.active()&&id!=='D')dungeon.onLeave();if(cooperation?.active()&&id!=='C')cooperation.onLeave();
-    if(companions?.blocksParty()){companions.blockExit();return false}
+    if(!partyReady()){companions.blockExit();return false}
     if(!D.regions[id]||D.regions[id].status!=='active')throw Error('未実装のエリア：'+id);
     if(D.regions[id].choice)progress[id]={gateOpen:false,chosen:null,completed:false};
     else if(id!=='HUB')progress[id].chosen=D.regions[id].storyGate?null:selectedLeader;
     if(id!=='HUB'&&D.regions[id].gate?.persistent)progress[id].gateOpen=persistent.gateUnlocked(id);
     hallProgress=null;hallProgressAttempt=null;
-    treasures?.cancelContinuation();m=D.regions[id];T=m.tileSize;renderer.setRegion(m);
+    const oldRegion=m.id;treasures?.cancelContinuation();m=D.regions[id];T=m.tileSize;renderer.setRegion(m);renderer.quizFloorCache.clear();if(oldRegion!==id)releaseRegion(oldRegion);
     const p=arrival||m.spawn,f=followerArrival||m.followerSpawn,leaderId=selectedLeader;
     state={region:id,phase:'explore',leader:person(leaderId,p),follower:person(leaderId==='ex'?'bird':'ex',f),trail:[E.center(p),E.center(f)],step:null,chosen:id==='HUB'||m.choice||m.storyGate?null:selectedLeader,branchStarted:false,choicePassed:[],quizPassed:m.quizStages.filter(q=>q.persistent&&persistent.value.worldProgress.solvedPuzzles[id+':'+q.stageId]).map(q=>q.stageId),gateOpen:id==='HUB'?false:progress[id].gateOpen,autoPath:[],maskOn};
     if(!m.storyGate&&m.gate?.persistent&&!state.gateOpen&&m.quizStages.length&&m.quizStages.every(q=>state.quizPassed.includes(q.stageId)))state.pendingGateOpening=true;
@@ -114,28 +117,28 @@
   }
   function travel(id,arrival=null,followerArrival=null){
     if(!dungeon?.canLeave()){toast('先にバードを救出してください。');return false}
-    if(companions?.blocksParty()){companions.blockExit();return false}
+    if(!partyReady()){companions.blockExit();return false}
     state.phase='transition';close();$('fade').classList.add('active');record('travel',{from:m.id,to:id});
-    later(()=>{enterRegion(id,arrival,followerArrival);requestAnimationFrame(()=>requestAnimationFrame(()=>$('fade').classList.remove('active')))},450);
+    later(()=>{enterRegion(id,arrival,followerArrival);requestAnimationFrame(()=>requestAnimationFrame(()=>$('fade').classList.remove('active')))},450);return true;
   }
   function backToHall(center=false){
     const p=D.regions.HUB.portals.find(p=>p.id===m.id);
-    travel('HUB',center?null:p?.arrival,center?null:p?.followerArrival);
+    return travel('HUB',center?null:p?.arrival,center?null:p?.followerArrival);
   }
   function titleScreen(){
-    show('<div class="card title-card"><p class="label">XBIRD MAZE / 03</p><h2>ふたり、迷宮。</h2><p class="subtitle">八つの通路。その先には？<br>大広間から、迷宮 A・B・C・D を探索しよう。</p><button class="primary" id="start">探索をはじめる</button><p class="title-note">方向キー / WASD ・ スマートフォンは方向ボタン<br>非公式ファンゲーム / Prototype v0.9.0</p></div>','title');
-    $('start').onclick=()=>{if(cooperation?.shouldResume()){close();enterRegion('C',null,null,{resume:true});return}if(dungeon?.shouldResume()){close();enterRegion('D',null,null,{resume:true});record('D-continue');return}close();state.phase='explore';record('start');talk(D.dialogue.intro,()=>{state.phase='explore';area(m.name)})};
+    show('<div class="card title-card"><p class="label">XBIRD MAZE / 03</p><h2>ふたり、迷宮。</h2><p class="subtitle">八つの通路。その先には？<br>大広間から、迷宮 A・B・C・D を探索しよう。</p><button class="primary" id="start">探索をはじめる</button><p class="title-note">方向キー / WASD ・ スマートフォンは方向ボタン<br>非公式ファンゲーム / Prototype v'+D.manifest.version+'</p></div>','title');
+    $('start').onclick=()=>{if(cooperation?.shouldResume()){close();enterRegion('C',null,null,{resume:true});return}if(dungeon?.shouldResume()){close();enterRegion('D',null,null,{resume:true});record('D-continue');return}close();state.phase='explore';record('start');const intro=()=>talk(D.dialogue.intro,()=>{state.phase='explore';area(m.name)});if(XBMobileUI.mobile()&&!persistent.value.worldProgress.mobileIntroDone){persistent.value.worldProgress.mobileIntroDone=true;persistent.commit();camera.setPlayerZoom(2);camera.zoom=1;camera.play('mobile-hall-intro',[camera.place({x:1500,y:1500},1,.01),camera.hold(.7),camera.focus(()=>camera.home(),2,1.2,{label:'mobile-intro-zoom'})],intro);camera.zoom=1;state.phase='intro-camera'}else intro()};
   }
   function area(text){$('areaTag').firstChild.textContent=text+' ';$('areaTag').classList.add('show');later(()=>$('areaTag').classList.remove('show'),2500)}
   function toast(text){$('toast').textContent=text;$('toast').classList.add('show');later(()=>$('toast').classList.remove('show'),2300)}
   function talk(lines,done,options={}){dialogueOptions={...options,lineIndex:0};companions?.clearIdle();companions?.wakeSleep();companions?.endApproach();companions?.bubbles.clear();state.phase='dialogue';dialogue=lines.map(l=>[...l]);afterDialogue=done;nextLine()}
   function nextLine(){
-    if(state.phase!=='dialogue')return;
+    if(state.phase!=='dialogue')return;if(window.XBMobileUI?.advanceDialogue())return;
     sound.play('dialogue');
     if(!dialogue.length){finishDialogue();return}
     const [speaker,text,direction]=dialogue.shift();dialogueOptions?.onLine?.(dialogueOptions.lineIndex++);state.expression=direction?.expression||null;if(direction?.facePartner){const actor=[state.leader,state.follower].find(p=>C.characters[p.id].name===speaker),other=actor===state.leader?state.follower:state.leader;if(actor){const dx=other.x-actor.x,dy=other.y-actor.y;actor.dir=Math.abs(dx)>Math.abs(dy)?(dx>0?2:1):(dy>0?0:3);record('dialogue-face-partner',{actor:actor.id,dir:actor.dir,partner:other.id})}}state.speaker=speaker==='エクス'?'ex':speaker==='バード'?'bird':null;
-    show(card((speaker?'<div class="speaker" data-name="'+speaker+'">'+speaker+'</div>':'')+'<p class="dialogue-text"></p><div class="dialogue-actions"><button class="next" id="next">次へ ▸</button>'+ (dialogueOptions?.skippable?'<button id="skipStory" type="button">SKIP</button>':'')+'</div>'));
-    overlay.querySelector('.dialogue-text').textContent=text;overlay.querySelector('.dialogue-text').dataset.expression=state.expression||'';$('next').onclick=nextLine;if($('skipStory')){$('skipStory').onclick=finishDialogue;$('skipStory').onkeydown=e=>{if(e.key===' '&&!e.repeat){e.preventDefault();e.stopPropagation();finishDialogue()}}}record('line',{speaker,text});communicationKey='';syncCommunication();
+    show(card((speaker?'<div class="speaker" data-name="'+speaker+'">'+speaker+'</div>':'')+'<p class="dialogue-text"></p><div class="dialogue-actions"><button class="next" id="next">次へ ▸</button>'+ (dialogueOptions?.skippable?'<button id="skipStory" type="button">SKIP</button>':'')+'</div>'),'dialogue');
+    overlay.querySelector('.dialogue-text').textContent=text;window.XBMobileUI?.showDialogue(text);overlay.querySelector('.dialogue-text').dataset.expression=state.expression||'';$('next').onclick=nextLine;if($('skipStory')){$('skipStory').onclick=finishDialogue;$('skipStory').onkeydown=e=>{if(e.key===' '&&!e.repeat){e.preventDefault();e.stopPropagation();finishDialogue()}}}record('line',{speaker,text});communicationKey='';syncCommunication();
   }
   function finishDialogue(){if(state.phase!=='dialogue')return;dialogue=[];dialogueOptions=null;close();const cb=afterDialogue;afterDialogue=null;cb?.()}
   let communicationKey='';
@@ -179,7 +182,7 @@
   }
   function select(id){
     if(state.phase!=='choice'||m.id==='HUB'||!C.characters[id])return false;
-    state.chosen=id;progress[m.id].chosen=id;applyLeader(id,'story');
+    if(state.choiceGroup){state.choiceDecisions||={};state.choiceDecisions[state.choiceGroup]=id;state.choiceGroup=null}state.chosen=id;progress[m.id].chosen=id;applyLeader(id,'story');
     record('selected',{id});beginLeaderEvent();return true;
   }
   function beginLeaderEvent(){
@@ -246,7 +249,7 @@
     talk(stage.correctDialogue||D.dialogue.birdCorrect,()=>{state.phase=resume();record(state.gateOpen?'gate-open':'quiz-stage-clear',{region:m.id,stage:stage.stageId})});
   }
   function startGateOpening(resume='explore',cinematicReady=false){if(m.id==='D'&&!cinematicReady)return dungeon.openExitCinematic(resume);if(['A','B','C'].includes(m.id)&&!cinematicReady)return openSharedExit(resume);if(state.gateOpen||state.gateOpening)return false;clearInput();sound.play('gate-rise');state.gateOpening={elapsed:0,duration:m.gate.animationSeconds||1.4,resume};state.phase='gate-opening';record('gate-opening',{region:m.id});return true}
-  function openSharedExit(resume){if(state.gateOpen||state.gateOpening||camera.active)return false;const g=m.gate,b=g.imageBounds,base=D.camera.regions.D.exitGate,p=m.id==='C'?{...base,shake:{...base.shake,...D.cooperationC.finalGateShake}}:base,duration=D.regions.D.gate.animationSeconds,focus={x:b.x+b.width/2,y:b.y+b.height/2};state.phase='gate-camera';clearInput();stopActors();return camera.play(m.id+'-exit-gate',XBGateCamera.steps({camera,config:p,focus,duration,cue:k=>{if(!camera.skipping)sound.play(m.id==='C'&&k==='mechanism'?D.cooperationC.finalGateSound:k)},start:()=>startGateOpening(resume,true),update:t=>{if(state.gateOpening)state.gateOpening.elapsed=t*duration},open:completeGateOpening}),()=>{state.phase=resume;clearInput();cooperation?.gateOpened()})}
+  function openSharedExit(resume){if(state.gateOpen||state.gateOpening||camera.active)return false;const g=m.gate,b=g.imageBounds,base=D.camera.regions.D.exitGate,p=m.id==='C'?{...base,shake:{...base.shake,...D.cooperationC.finalGateShake}}:{...base,shake:{...base.shake,...D.camera.regions[m.id]?.exitGateShake}},duration=D.regions.D.gate.animationSeconds,focus={x:b.x+b.width/2,y:b.y+b.height/2};state.phase='gate-camera';clearInput();stopActors();return camera.play(m.id+'-exit-gate',XBGateCamera.steps({camera,config:p,focus,duration,cue:k=>{if(!camera.skipping)sound.play(m.id==='C'&&k==='mechanism'?D.cooperationC.finalGateSound:k)},start:()=>startGateOpening(resume,true),update:t=>{if(state.gateOpening)state.gateOpening.elapsed=t*duration},open:completeGateOpening}),()=>{state.phase=resume;clearInput();cooperation?.gateOpened()})}
   function completeGateOpening(){const animation=state.gateOpening;if(!animation)return;state.gateOpen=true;progress[m.id].gateOpen=true;if(m.gate.persistent)persistent.unlockGate(m.id);state.phase=animation.resume;state.gateOpening=null;record('gate-open',{region:m.id})}
   function returnStart(immediate=false){
     // v0.1: Ex's wrong answer restarts this maze, then offers the story choice again.
@@ -257,13 +260,13 @@
     later(()=>{enterRegion(id);$('fade').classList.remove('active')},650);
   }
   function clearGame(){
-    if(dungeon?.clear())return;
+    if(!partyReady()){companions.blockExit();return false}if(dungeon?.clear())return;
     sound.play('clear');
-    persistent.complete(m.id,maskOn);
+    if(!progress[m.id].completed)persistent.complete(m.id,maskOn);
     progress[m.id].completed=true;talk(D.dialogue.clear,()=>{record('clear',{region:m.id});showClear()})
   }
   function showClear(){
-    state.phase='clear';show(card('<p class="label">REGION '+m.id+' COMPLETE</p><h2>迷宮 '+m.id+'、突破。</h2><p>出口にたどり着いた！<br>大広間へ戻って、別の通路も探してみよう。</p><div class="options"><button id="returnHall">大広間へ戻る</button><button id="continueExplore">探索を続ける</button></div>'),'clear');$('returnHall').onclick=()=>backToHall();$('continueExplore').onclick=()=>{close();state.phase='explore'};
+    state.phase='clear';show(card('<p class="label">REGION '+m.id+' COMPLETE</p><h2>迷宮 '+m.id+'、突破。</h2><p>出口にたどり着いた！<br>大広間へ戻って、別の通路も探してみよう。</p><div class="options"><button id="returnHall">大広間へ戻る</button><button id="continueExplore">探索を続ける</button></div>'),'clear');$('returnHall').onclick=()=>{if(backToHall()===false){close();state.phase='explore';if(cooperation.active())cooperation.exitConsumed=false}};$('continueExplore').onclick=()=>{close();state.phase='explore'};
   }
   function near(a,b,r){if(b.triggerWorld)return b.triggerMode==='feet-point'?E.contains(b.triggerWorld,a.x,a.y):E.overlap(E.footRect(m,a.x,a.y,a.id),b.triggerWorld);const p=E.center(b);return Math.hypot(a.x-p.x,a.y-p.y)<=r*T}
   function quizReady(p,stage){
@@ -292,7 +295,7 @@
       talk(final.dialogue,()=>{persistent.escape();if(D.exploration.hiddenEnding.enabled&&persistent.snapshot().hiddenEndingUnlocked)talk(D.exploration.hiddenEnding.dialogue,()=>{persistent.ending();state.phase='explore'});else state.phase='explore'});return;
     }
     if(state.phase==='explore'&&choice){
-      state.pendingBranch=false;
+      state.pendingBranch=false;state.choiceGroup=choice.disabledAfterQuizStageId||null;
       state.branchStarted=true;state.choicePassed||=[];state.choicePassed.push(choice.id||String(m.choices.indexOf(choice)));record('branch',{choice:choice.id||'0',feet:{x:p.x,y:p.y}});talk(D.dialogue.branch,choose);return;
     }
     if(state.phase==='auto'&&state.autoEvent?.stage==='chest'&&!state.autoPath.length&&!state.step){autoChestArrival();return}
@@ -309,7 +312,7 @@
     }
   }
   function transferLink(link){
-    if(companions?.blocksParty()){companions.blockExit();return false}
+    if(!partyReady()){companions.blockExit();return false}
     const phase=state.phase,leader=state.leader.id,follower=state.follower.id;
     for(const [actor,p]of [[state.leader,link.arrivalWorld],[state.follower,link.followerArrivalWorld]]){if(!E.allowed(m,p.x,p.y,actor.id,state.gateOpen))throw Error('Blocked internal passage arrival: '+link.id);Object.assign(actor,p,{dir:link.arrivalDirection,moving:false,animationMs:0,frame:C.characters[actor.id].idleFrame})}
     state.step=null;state.lastMoveDir=link.arrivalDirection;renderer.cameraSnap=true;resetTrail([{...link.followerArrivalWorld},{...link.arrivalWorld}]);companions.clearIdle();companions.bubbles.clear();if(phase==='explore')clearInput();record('internal-transfer',{id:link.id,leader,follower,arrival:{...link.arrivalWorld}});return true;
@@ -427,7 +430,7 @@
     }
     if(!state.step&&state.phase!=='auto'&&!touchDir&&!keys.length)stopActors();
   }
-  function frame(now){const dt=Math.max(0,(now-lastTime)/1000||0);lastTime=now;if(!developmentPaused){update(dt);if(!dungeon?.suspendsCompanions()&&!cooperation?.suspendsCompanions()&&!camera.active)companions.tick(dt,!!(keys.length||touchDir));treasures.tick(dt,dungeon?.suspendsCompanions()||!!camera.active);dungeon?.postFrame(dt);cooperation?.postFrame(dt);}syncCommunication();renderer.draw(state,now);companions.layout();progressView.markers();updateLeaderControl();
+  function frame(now){const dt=Math.min(.1,Math.max(0,(now-lastTime)/1000||0));lastTime=now;if(backgroundPaused||document.hidden){requestAnimationFrame(frame);return}if(!developmentPaused){activePlaySeconds+=dt;tickTimers(dt);update(dt);if(!dungeon?.suspendsCompanions()&&!cooperation?.suspendsCompanions()&&!camera.active)companions.tick(dt,!!(keys.length||touchDir));treasures.tick(dt,dungeon?.suspendsCompanions()||!!camera.active);dungeon?.postFrame(dt);cooperation?.postFrame(dt);}syncCommunication();renderer.draw(state,now);companions.layout();camera.layoutParty();progressView.markers();updateLeaderControl();
     if(renderer.debug){
       const r=renderer,box=r.canvas.getBoundingClientRect();
       const actor=p=>{const a=r.actorMetrics(p);return {id:p.id,x:p.x,y:p.y,dir:p.dir,frame:p.frame,moving:p.moving,pixelX:Math.round((p.x-r.camera.x)*r.viewScale-a.width/2),pixelY:Math.round((p.y-r.camera.y)*r.viewScale-a.foot),width:a.width,height:a.height,allowed:E.allowed(m,p.x,p.y,p.id,state.gateOpen)}};
@@ -493,12 +496,10 @@
     if(e.key==='Escape'&&infoReturn)($('closeInfo')||$('closeFeatures'))?.click();
   });
   addEventListener('keyup',e=>{const direction=keyMap[e.key]||keyMap[e.key.toLowerCase()];keys=keys.filter(k=>k!==direction)});
-  addEventListener('blur',()=>{clearInput();lastTime=performance.now()});document.addEventListener('visibilitychange',()=>{clearInput();lastTime=performance.now()});
-  document.querySelectorAll('[data-dir]').forEach(b=>{
-    b.addEventListener('pointerdown',e=>{e.preventDefault();companions.activity(true);clearInput();touchDir=b.dataset.dir;b.classList.add('active');b.setPointerCapture(e.pointerId)});
-    for(const type of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(type,clearInput);
-    b.addEventListener('contextmenu',e=>e.preventDefault());
-  });
+  function pauseBackground(value){backgroundPaused=!!value;clearInput();lastTime=performance.now();if(value){cancelContactStep(true);sound.audio?.suspend?.().catch(()=>{})}else if(sound.audio?.state==='suspended')sound.audio.resume().catch(()=>{});record(value?'background-pause':'background-resume')}
+  addEventListener('blur',()=>pauseBackground(true));addEventListener('focus',()=>pauseBackground(document.hidden));document.addEventListener('visibilitychange',()=>pauseBackground(document.hidden));addEventListener('pagehide',()=>pauseBackground(true));addEventListener('pageshow',()=>pauseBackground(document.hidden));
+  XBMobileUI.install(dir=>{touchDir=dir},()=>companions.activity(true));
+  $('zoomToggle').onclick=()=>{if(!camera.active){camera.setPlayerZoom(camera.preferredZoom===2?1:2);clearInput()}};
   $('touchAction').onclick=()=>{companions.activity();action()};
   document.addEventListener('pointerdown',()=>companions.activity(),{passive:true});
   $('interactButton').onclick=()=>{companions.activity();action()};
@@ -508,8 +509,9 @@
     const data={version:D.manifest.version,userAgent:navigator.userAgent,viewport:[innerWidth,innerHeight,devicePixelRatio],events:log,frames:debugTrace};
     const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='XBird_Maze_movement_debug.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
-  $('restart').onclick=()=>reset(false);
-  $('newGame').onclick=()=>{if(camera.active)return;if(!['title','explore','clear'].includes(state.phase))return;const back=state.phase;state.phase='new-game-confirm';show(card('<h2>新しいゲーム</h2><p>今回の迷宮・宝箱・物語の進行をリセットします。累積実績は残ります。</p><div class="options"><button id="confirmNewGame">新しく始める</button><button id="cancelNewGame">戻る</button></div>'));$('cancelNewGame').onclick=()=>{close();state.phase=back;if(back==='title')titleScreen();if(back==='clear')showClear()};$('confirmNewGame').onclick=()=>{persistent.startNewRun();dungeon.onNewRun();cooperation.onNewRun();treasures.effects.clear();treasures.noticed.clear();reset(true);record('new-game')}};
+  function confirmRestart(newRun=false){if(camera.active||!['title','explore','clear'].includes(state.phase))return;const back=state.phase;cancelContactStep(true);state.phase='new-game-confirm';show(card('<h2>はじめから</h2><p>現在の進行状況が失われます。<br>本当にはじめからやり直しますか？</p><div class="options"><button id="cancelNewGame">キャンセル</button><button id="confirmNewGame">はじめから</button></div>'),'info');$('cancelNewGame').onclick=()=>{close();state.phase=back;if(back==='title')titleScreen();if(back==='clear')showClear()};$('confirmNewGame').onclick=()=>{if(newRun){persistent.startNewRun();dungeon.onNewRun();cooperation.onNewRun();treasures.effects.clear();treasures.noticed.clear()}reset(newRun);record(newRun?'new-game':'restart')};}
+  $('restart').onclick=()=>confirmRestart(false);
+  $('newGame').onclick=()=>confirmRestart(true);
   $('leaderSwitch').onclick=switchLeader;
   $('maskToggle').onclick=()=>{
     companions.activity();
@@ -522,7 +524,7 @@
     if(camera.active||(state.phase.startsWith('d-')||state.phase.startsWith('c-'))||['transition','fade','quiz','dialogue','choice','new-game-confirm','loading','load-error'].includes(state.phase))return;
     if(state.phase!=='info')infoReturn=state.phase;state.phase='info';
     show(card('<p class="label">'+(credits?'CREDITS':'HOW TO PLAY')+'</p><div class="info-text">'+(credits?
-      '<p>BEYBLADE X 非公式ファンゲーム<br>Web Test v0.9.6 / 2026.12</p><p>オリジナル美術：制作者</p><p>Dungeon tileset by Kao</p><p><a href="https://kaopxl.itch.io/free-pixel-dungeon-tileset-32x32" target="_blank" rel="noopener">Kao · Dungeon Tileset ↗</a></p><p class="small">大広間は提供原画をそのまま使用しています。エクス・迷宮A/Bは原型素材です。第三者素材の再配布・再販売は禁止です。</p><p class="small">台詞は二創ゲーム用の暫定台詞で、アニメの原文ではありません。BEYBLADE X の権利は各権利者に帰属します。</p>':
+      '<p>BEYBLADE X 非公式ファンゲーム<br>Prototype v'+D.manifest.version+' / 2026.12</p><p>大広間背景・バード：原作者</p><p>Dungeon tileset by Kao</p><p><a href="https://kaopxl.itch.io/free-pixel-dungeon-tileset-32x32" target="_blank" rel="noopener">Kao · Dungeon Tileset ↗</a></p><p class="small">大広間は提供原画をそのまま使用しています。エクス・迷宮A/Bは原型素材です。第三者素材の再配布・再販売は禁止です。</p><p class="small">台詞は二創ゲーム用の暫定台詞で、アニメの原文ではありません。BEYBLADE X の権利は各権利者に帰属します。</p>':
       '<p>大広間から迷宮 A・B・C・D に入れます。<br>E～H は準備中のエリアです。</p><p>パソコン：方向キー / WASD で移動<br>スマートフォン：画面下の方向ボタン<br>会話 Space / 次へ / 決定<br>選択：ボタンを押す / 1・2・3<br>判定表示：F2 / 右上の「判定」</p><p>大広間と迷宮の物語選択前は、左下の名前欄で先頭を交代できます。物語で先頭を選んだ後は固定されます。エクスは自動回答、バードは手動回答です。</p><p>バードが先頭で待っていると、エクスが自由に行動することがあります。近づいて Space / 決定で呼び戻してください。離隊中は場面の移動と先頭交代ができません。<br>実績は画面下の「実績」、探索状況は右上で確認できます。実績と探索記録は同じブラウザーに保存されます。</p><p class="small">地図は保存済みのテスト用です。迷宮の入口は閉じています。脱出条件を満たし、正式な出口から大広間へ戻ってください。</p>')+'</div><button class="next" id="closeInfo">閉じる ▸</button>'),'info');
     $('closeInfo').onclick=()=>{const back=infoReturn&&infoReturn!=='info'?infoReturn:'explore';infoReturn=null;state.phase=back;close();$('game').focus({preventScroll:true});if(back==='title')titleScreen();if(back==='clear')showClear()};
   }
@@ -537,15 +539,15 @@
   companions.partyMove=(actor,to,dt)=>partySpace.resolve(m,state,{[actor.id]:to},dt,{priority:state.leader.id,secondaryBudget:Math.hypot(to.x-actor.x,to.y-actor.y),fixed:companions.isHeld()?[state.follower.id]:[]});
   dungeon=new XBDungeonD({data:D,E,renderer,store:persistent,state:()=>state,map:()=>m,companions,treasures,talk,show,close,card,record,clearInput,toast,sound,leader:applyLeader,resetTrail,questionCard,startGateOpening,completeGateOpening,complete:()=>{sound.play('clear');if(!persistent.value.completed.D)persistent.complete('D',maskOn);progress.D.completed=true;record('clear',{region:'D'})},backHall:()=>backToHall()});
   dungeon.partyMove=(actor,to,dt,options={})=>partySpace.resolve(m,state,{[actor.id]:to},dt,{priority:actor.id,fixed:options.fixedPartner?[actor.id==='bird'?'ex':'bird']:(dungeon.solo()?['bird']:[])});
-  cooperation=new XBCooperationC({data:D,E,renderer,store:persistent,state:()=>state,map:()=>m,companions,treasures,talk,show,close,card,record,clearInput,sound,toast,leader:applyLeader,resetTrail,startGateOpening,complete:clearGame});
+  cooperation=new XBCooperationC({data:D,E,renderer,store:persistent,state:()=>state,map:()=>m,companions,treasures,talk,show,close,card,record,clearInput,sound,toast,leader:applyLeader,resetTrail,startGateOpening,complete:clearGame,canExit:partyReady});
   const oldFogDynamic=renderer.fog.dynamicSettings;renderer.fog.dynamicSettings=id=>({...oldFogDynamic?.(id),...cooperation.fogSettings(id)});
   treasures.interactionsBlocked=()=>dungeon.chestsBlocked();companions.getInteractionTarget=interactionTarget;
   addEventListener('resize',()=>{renderer.resize();if(followerTrail)followerTrail.gap=renderer.normalFollowDistance(m)});
   // Read-only diagnostics + explicit prototype verification helpers. Not part of the player UI.
-  window.XBird={camera,getCameraState:()=>camera.snapshot(),getInteractionTarget:()=>{const t=interactionTarget(true);return t?{id:t.id,type:t.type,kind:t.kind,actorId:t.actorId||null,objectId:t.objectId||null}:null},version:D.manifest.version,getEventZones:()=>structuredClone({region:m.id,choice:m.choice?{mode:m.choice.triggerMode,trigger:m.choice.triggerWorld}:null,choices:(m.choices||[]).map(q=>({id:q.id,mode:q.triggerMode,trigger:q.triggerWorld,enabled:E.choiceEnabled(m,q,state),disabledAfterQuizStageId:q.disabledAfterQuizStageId||null})),links:m.navigationLinks||[],quizzes:m.quizStages.map(q=>({id:q.stageId,trigger:q.triggerWorld}))}),getState:()=>JSON.parse(JSON.stringify(state)),sound,getLoadingState:()=>XBLoading.snapshot(),getLoadedRegions:()=>[...loadedRegions],getLog:()=>log.slice(),data:D,engine:E,renderer,
+  window.XBird={camera,getCameraState:()=>camera.snapshot(),getInteractionTarget:()=>{const t=interactionTarget(true);return t?{id:t.id,type:t.type,kind:t.kind,actorId:t.actorId||null,objectId:t.objectId||null}:null},version:D.manifest.version,getRuntimeState:()=>({paused:backgroundPaused||document.hidden,activePlaySeconds,pendingTimers:timers.length,timersRemaining:timers.map(t=>t.remaining)}),getEventZones:()=>structuredClone({region:m.id,choice:m.choice?{mode:m.choice.triggerMode,trigger:m.choice.triggerWorld}:null,choices:(m.choices||[]).map(q=>({id:q.id,mode:q.triggerMode,trigger:q.triggerWorld,enabled:E.choiceEnabled(m,q,state),disabledAfterQuizStageId:q.disabledAfterQuizStageId||null})),links:m.navigationLinks||[],quizzes:m.quizStages.map(q=>({id:q.stageId,trigger:q.triggerWorld}))}),getState:()=>JSON.parse(JSON.stringify(state)),sound,getLoadingState:()=>XBLoading.snapshot(),getLoadedRegions:()=>[...loadedRegions],getLog:()=>log.slice(),data:D,engine:E,renderer,
     findPath:dest=>E.pathfind(m,E.tile(state.leader),dest,state.gateOpen),
     exportMap:()=>renderer.preview(state),getProgress:()=>JSON.parse(JSON.stringify(progress)),getDebugTrace:()=>structuredClone(debugTrace),getDungeonDState:()=>dungeon.publicSnapshot(development),getPersistentProgress:()=>{const p=persistent.snapshot();if(!development&&p.worldProgress.dungeonD)delete p.worldProgress.dungeonD.trueTorch;return p},getCooperationState:()=>cooperation.snapshot(),getCompanionState:()=>companions.snapshot(),getCommunicationState:()=>({speaker:document.body.dataset.speaker||null,leader:state.leader.id,follower:state.follower.id}),setCompanionWaiting:value=>dungeon?.suspendsCompanions()?false:companions.setHeld(value),
     portalTarget:id=>{const p=m.portals.find(p=>p.id===id),q={x:p.trigger.x+p.trigger.width/2,y:p.trigger.y+p.trigger.height/2};const target=E.tile(q);if(E.walkable(m,target.x,target.y,state.gateOpen))return target;throw Error('入口中心不可達：'+id)},ready:true};
-  if(development)XBDevelopment.install({setPaused:value=>developmentPaused=!!value,dungeon,cooperation,data:D,companions,treasures,persistent,renderer,progressView,featurePanel,state:()=>state,applyLeader,update,updateLeaderControl,toast,changeScene:id=>{if(D.regions[id]?.status!=='active'||(id!=='D'&&!dungeon.canLeave()))return false;companions.sceneReset();selectedLeader='bird';return enterRegion(id)}});
+  if(development)XBDevelopment.install({runtimeStep:dt=>{if(backgroundPaused||document.hidden)return false;activePlaySeconds+=dt;tickTimers(dt);update(dt);return true},setPaused:value=>developmentPaused=!!value,dungeon,cooperation,data:D,companions,treasures,persistent,renderer,progressView,featurePanel,state:()=>state,applyLeader,update,updateLeaderControl,toast,changeScene:id=>{if(D.regions[id]?.status!=='active'||(id!=='D'&&!dungeon.canLeave()))return false;companions.sceneReset();selectedLeader='bird';return enterRegion(id)}});
   reset(true);lastTime=performance.now();requestAnimationFrame(frame);XBLoading.finish();
-})().catch(e=>{window.XBLoading?.fail(e.message);const o=document.getElementById('overlay');o.className='overlay open info';o.textContent=e.message;console.error(e)});
+})().catch(e=>{window.XBLoading?.fail('読み込みに失敗しました。',()=>location.reload());const o=document.getElementById('overlay');o.className='overlay open info';o.textContent=e.message;console.error(e)});

@@ -24,7 +24,7 @@ function createXBEngine(){
  function rasterActor(m,id){const entry=navigationRasters.get(m);if(!entry?.ready||entry.col!==m.collision)return null;return entry.actors[id]||null}
  // Completion is owned by the quiz stage, not by either entrance trigger.
  // Maps without this optional binding retain their existing event behavior.
- function choiceEnabled(m,choice,state){return !choice.disabledAfterQuizStageId||!(state.quizPassed||[]).includes(choice.disabledAfterQuizStageId)}
+ function choiceEnabled(m,choice,state){return !choice.disabledAfterQuizStageId||!state.choiceDecisions?.[choice.disabledAfterQuizStageId]&&!(state.quizPassed||[]).includes(choice.disabledAfterQuizStageId)}
  function actorReference(m){const ref=window.XB_DATA?.regions[m.render.actorSizeReference];return ref&&ref!==m&&(m.render.fullView||m.render.worldViewWidth)&&ref.render.fullView?ref:null}
  function referenceRatio(m,ref=actorReference(m)){return ref?(m.render.worldViewWidth||m.worldWidth)/ref.worldWidth:1}
  function interactionDistance(m,table){const ref=actorReference(m);return (table[(ref||m).id]??table.default)*referenceRatio(m,ref)}
@@ -262,12 +262,10 @@ function createXBEngine(){
  function loadImages(paths,onProgress=()=>{}){const shared=new Map();let done=0;const total=new Set(Object.values(paths).map(source=>{const v=typeof source==='string'?{path:source}:source;return v.path+':'+!!v.optional})).size;return Promise.all(Object.entries(paths).map(async([k,source])=>{
   const {path}=typeof source==='string'?{path:source}:source,cacheKey=path+':'+!!source.optional;
   if(shared.has(cacheKey))return [k,await shared.get(cacheKey)];
-  const pending=new Promise((resolve,reject)=>{
-  const {path,optional=false}=typeof source==='string'?{path:source}:source;
-  const im=new Image();im.onload=async()=>{try{await im.decode();resolve(im)}catch(error){reject(error)}};im.onerror=()=>optional?resolve(null):reject(Error('素材載入失敗：'+path));
-  if(window.XB_PACK_IMAGES){if(window.XB_PACK_IMAGES[path])im.src=window.XB_PACK_IMAGES[path];else if(optional)resolve(null);else reject(Error('素材載入失敗：'+path));}
-  else{if(window.XB_WEB_IMAGES&&!window.XB_WEB_IMAGES.has(path)){if(optional)resolve(null);else reject(Error('Missing web asset: '+path));return}const url=new URL(path,window.XB_ROOT);im.src=url.href}
-  });shared.set(cacheKey,pending);const image=await pending;onProgress(++done,total,k);return [k,image];})).then(Object.fromEntries)}
+  const pending=(async()=>{const spec=typeof source==='string'?{path:source}:source,{path,optional=false}=spec;
+   if(window.XB_WEB_IMAGES&&!window.XB_WEB_IMAGES.has(path)){if(optional)return null;throw Error('Missing asset: '+path)}
+   for(let attempt=0;attempt<(optional?1:2);attempt++){try{return await new Promise((resolve,reject)=>{const im=new Image();let settled=false;const timer=setTimeout(()=>finish(Error('Image timeout: '+path)),15000);function finish(error){if(settled)return;settled=true;clearTimeout(timer);im.onload=im.onerror=null;if(error)reject(error);else resolve(im)}im.onload=async()=>{try{if(im.decode)await im.decode();finish()}catch(error){finish(error)}};im.onerror=()=>finish(Error('Image load failed: '+path));if(window.XB_PACK_IMAGES){if(window.XB_PACK_IMAGES[path])im.src=window.XB_PACK_IMAGES[path];else finish(Error('Missing packed asset: '+path))}else{const url=new URL(path,window.XB_ROOT);if(window.XB_RELOAD)url.searchParams.set('_reload',window.XB_RELOAD);if(optional&&!window.XB_WEB_IMAGES)url.searchParams.set('_optional','1');im.src=url.href}})}catch(error){if(optional)return null;if(attempt===1)throw error}}
+  })();shared.set(cacheKey,pending);const image=await pending;onProgress(++done,total,k);return [k,image];})).then(Object.fromEntries)}
  function shape(c,s){c.beginPath();if(s.type==='rect')c.rect(s.x,s.y,s.width,s.height);else{s.points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath()}}
  async function prepareWorldImages(images,data,onProgress=()=>{}){
   if(typeof createImageBitmap!=='function')return;
@@ -457,6 +455,6 @@ function createXBEngine(){
    try{this.map.render.fullView=true;this.draw(s,0,{people,export:true});return cv.toDataURL('image/png')}finally{this.map.render.fullView=view;cv.width=old.w;cv.height=old.h;this.ctx.imageSmoothingEnabled=false}
   }
  }
-  return {PartySpacing,partyGap,partySeparated,get T(){return size(active)},center,tile,walkable,pathfind,worldRoute,legacyWorldRoute,routeDistance,prepareMap,allowed,footRect,contains,overlap,choiceEnabled,segmentAllowed,interactionDistance,FollowerTrail,animate,loadImages,Renderer,Sound,warmNavigation,navigationReady,prepareWorldImages};
+  return {releaseNavigation(m){const entry=navigationRasters.get(m);entry?.worker?.terminate();navigationRasters.delete(m)},PartySpacing,partyGap,partySeparated,get T(){return size(active)},center,tile,walkable,pathfind,worldRoute,legacyWorldRoute,routeDistance,prepareMap,allowed,footRect,contains,overlap,choiceEnabled,segmentAllowed,interactionDistance,FollowerTrail,animate,loadImages,Renderer,Sound,warmNavigation,navigationReady,prepareWorldImages};
 }
 window.XBEngine=createXBEngine();

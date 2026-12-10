@@ -1,5 +1,5 @@
 /* Explicit opt-in only. Uses a separate storage key from normal play. */
-window.XBDevelopment={install({setPaused,dungeon,cooperation,data:D,companions:c,treasures,persistent,renderer,progressView,featurePanel,state,applyLeader,update,updateLeaderControl,toast,changeScene}){
+window.XBDevelopment={install({runtimeStep,setPaused,dungeon,cooperation,data:D,companions:c,treasures,persistent,renderer,progressView,featurePanel,state,applyLeader,update,updateLeaderControl,toast,changeScene}){
  const $=id=>document.getElementById(id),names=Object.fromEntries(Object.entries(D.companions.behaviors).map(([id,v])=>[id,v.label]));
  const states={announcing:'出発前の会話',traveling:'目的地へ移動中',observing:'観察中',sleeping:'睡眠中',pausing:'周囲を見ている',waiting:'待機中',blocked:'経路を再確認',reuniting:'合流の会話',returning:'バードへ戻る',proximity:'バードの見える範囲へ接近中（離隊継続）','chain-wait':'次の行動を考えている'};
  $('developer').hidden=false;document.querySelector('.version').textContent='DEVELOPMENT v'+D.manifest.version;document.title+='【開発テスト】';
@@ -29,7 +29,7 @@ window.XBDevelopment={install({setPaused,dungeon,cooperation,data:D,companions:c
   $('devDepart').onclick=()=>{const kind=$('devBehavior').value||null;const result=testBehavior(kind);if(!result.ok)toast(result.reason)};
  };
  XBird.dev={pause:setPaused,dungeon:{snapshot:()=>dungeon.publicSnapshot(true),answerSpecial:i=>dungeon.answerSpecial(i)},fog:enabled=>renderer.fog.setEnabled(enabled),collectSushi:()=>treasures.testCollect(),settings:c.test,scene:changeScene,depart:testBehavior,hold:value=>c.setHeld(value),grant:id=>persistent.grantForTest(id),complete:id=>persistent.complete(id,state().maskOn,{allowPending:true}),escape:()=>persistent.escape(),resetIdle:()=>c.resetIdle(),advance:seconds=>{
-  for(let left=Math.min(Math.max(0,seconds),180);left>1e-8;){const dt=Math.min(left,1/60);update(dt);if(!dungeon.suspendsCompanions()&&!cooperation.suspendsCompanions()&&!renderer.cameraDirector?.active)c.tick(dt,false);treasures.tick(dt,dungeon.suspendsCompanions()||!!renderer.cameraDirector?.active);dungeon.postFrame(dt);cooperation.postFrame(dt);left-=dt}
+  for(let left=Math.min(Math.max(0,seconds),180);left>1e-8;){const dt=Math.min(left,1/60);if(runtimeStep){if(runtimeStep(dt)===false)break}else update(dt);if(!dungeon.suspendsCompanions()&&!cooperation.suspendsCompanions()&&!renderer.cameraDirector?.active)c.tick(dt,false);treasures.tick(dt,dungeon.suspendsCompanions()||!!renderer.cameraDirector?.active);dungeon.postFrame(dt);cooperation.postFrame(dt);left-=dt}
   renderer.draw(state(),0);c.layout();progressView.markers();updateLeaderControl();
  }};
 }};

@@ -24,7 +24,7 @@ window.XBCooperationC=class {
  onEnter(id,{resume=false}={}){
   this.onNewRun();if(id!=='C')return;const d=this.saved,s=this.state();this.companions.sceneReset();d.location='C';s.chosen=null;this.updateBlocks();
   if(resume&&d.checkpoint){for(const p of d.checkpoint.actors||[]){const actor=this.actor(p.id);if(actor&&this.E.allowed(this.map(),p.x,p.y,p.id,s.gateOpen))Object.assign(actor,p,{moving:false})}this.leader(d.checkpoint.leader,'C-resume')}
-  d.room=this.roomAt(s.leader);this.resetRoomTracking();this.exitConsumed=false;this.renderer.cameraSnap=true;this.resumeCrossGates();
+  if(d.solved){this.npc=this.assigned=null;this.splitActive=false;this.companions.setHeld(false)}d.room=this.roomAt(s.leader);this.resetRoomTracking();this.exitConsumed=false;this.renderer.cameraSnap=true;this.resumeCrossGates();
   if(d.pendingFall||d.thirdFallPendingLeader&&!d.thirdFallSceneDone){this.respawnThird();this.finishFall();return}
   if(d.firstWrongDone&&!d.realizationDone){this.respawnThird();this.dialogue('realization',()=>{d.realizationDone=true;this.normal()});return}
   if(!d.introDone){this.dialogue('intro',()=>{d.introDone=true;this.normal()});return}
@@ -34,7 +34,8 @@ window.XBCooperationC=class {
   if(d.memoryCompletePending){this.resumeMemoryCompletion();return}if(d.solved&&!s.gateOpen){this.startGateOpening('c-success');return}if(d.solved&&!d.successSceneDone){this.afterFinalGate();return}
   this.normal();
  }
- normal(){this.state().phase='explore';this.clearInput();this.stop();this.resetTrail();this.save()}
+ normal(){this.state().phase='explore';this.clearInput();this.stop();if(this.saved.solved&&!this.memoryActive){const s=this.state(),route=this.E.worldRoute(this.map(),s.follower,[s.leader],s.gateOpen,[s.follower.id],{preferShortRoutes:true,allowLinks:false});this.resetTrail(route.length?route.map(p=>p.world):null)}else this.resetTrail();this.save()}
+ partyRejoining(){if(!this.active()||!this.saved.solved)return false;if(this.independent()||this.npc||this.companions.blocksParty())return true;const s=this.state(),gap=this.renderer.normalFollowDistance(this.map())+this.map().tileSize;return Math.hypot(s.leader.x-s.follower.x,s.leader.y-s.follower.y)>gap||!this.E.segmentAllowed(this.map(),s.follower,s.leader,s.follower.id,s.gateOpen)}
  dialogue(key,done){this.state().step=null;this.state().phase='c-dialogue';this.clearInput();this.companions.clearIdle();this.companions.bubbles.clear();this.stop();this.talk(this.lines[key],()=>{done?.();this.save()})}
  scriptBubbles(key,done=null,onLine=null){this.companions.bubbles.clear();this.sequence={key,index:0,next:this.clock,done,onLine};this.tickSequence()}
  tickSequence(){const q=this.sequence;if(!q)return;if(this.state().phase!=='explore'){q.next=Math.max(q.next,this.clock+.3);return}if(this.clock<q.next)return;const lines=this.lines[q.key];if(q.index>=lines.length){this.sequence=null;q.done?.();return}const [name,text]=lines[q.index++],id=name==='バード'?'bird':'ex';this.companions.say(id,text,'c-script',this.cfg.scriptBubbleSeconds);q.next=this.clock+this.cfg.scriptBubbleSeconds+(this.cfg.splitWander?.replyGapSeconds??.3);q.onLine?.(id,q.index);this.record('C-short-line',{group:q.key,id,text})}
@@ -77,7 +78,7 @@ window.XBCooperationC=class {
  }
  finishFall(){const d=this.saved,first=d.pendingFall?.first;this.fall=null;d.pendingFall=null;if(d.thirdFallPendingLeader&&!d.thirdFallSceneDone){const id=d.thirdFallPendingLeader;this.dialogue(id==='ex'?'fallThirdAfterEx':'fallThirdAfterBird',()=>{d.thirdFallSceneDone=true;d.thirdFallPendingLeader=null;this.normal()});return}if((first||d.firstWrongDone)&&!d.realizationDone){this.dialogue('realization',()=>{d.realizationDone=true;this.normal()});return}this.normal()}
  respawnThird(){const s=this.state();for(const id of ['bird','ex'])Object.assign(this.actor(id),this.cfg.returnStands[id],{dir:3,moving:false});this.leader('bird','C-return-third');s.chosen=null;s.step=null;this.saved.room=3;this.resetRoomTracking();this.resetMemoryAfterFall();this.companions.setHeld(false);this.assigned=null;this.npc=null;this.splitActive=false;this.pressed.clear();this.plateVisual.clear();this.restoreLatchedPlates();this.updateBlocks();this.resetTrail();this.renderer.cameraSnap=true}
- afterFinalGate(){this.companions.setHeld(false);this.assigned=null;this.completionStanceHeld=true;if(this.saved.successSceneDone){this.normal();return}this.dialogue('correct',()=>this.dialogue('memoryComplete',()=>{this.saved.successSceneDone=true;this.normal()}))}
+ afterFinalGate(){this.companions.setHeld(false);this.assigned=null;this.npc=null;this.motion=null;this.splitActive=false;this.splitStory=null;this.sequence=null;this.memoryActive=false;this.memoryStage=null;this.resetMemoryConfirmation();this.completionStanceHeld=false;this.state().step=null;this.state().autoPath=[];if(this.saved.successSceneDone){this.normal();return}this.dialogue('correct',()=>this.dialogue('memoryComplete',()=>{this.saved.successSceneDone=true;this.normal()}))}
  gateOpened(){if(this.active()&&this.saved.solved)this.afterFinalGate()}
  events(){
   if(!this.active())return false;const d=this.saved,s=this.state();if(s.phase!=='explore')return true;const room=this.playerRoom(s.leader);if(room!==d.room){d.room=room;this.save();this.record('C-room-enter',{room})}
@@ -88,7 +89,8 @@ window.XBCooperationC=class {
   if(room===3&&d.reunionDone&&!d.hintSceneDone&&!this.sequence)this.beginHints();
   if(room===4&&d.phaseOneSolved&&!d.solved&&!this.memoryActive){this.beginMemory();return true}
   if(room===4&&d.hintSceneDone&&!d.firstWrongDone){this.beginForced();return true}
-  if(s.gateOpen&&!this.exitConsumed&&this.E.contains(this.map().exit.triggerWorld,s.leader.x,s.leader.y)){this.exitConsumed=true;d.clearDone=true;this.save();this.complete()}
+  const atExit=s.gateOpen&&this.E.contains(this.map().exit.triggerWorld,s.leader.x,s.leader.y);if(!atExit)this.exitConsumed=false;
+  if(atExit&&!this.exitConsumed){if(this.canExit?!this.canExit():this.companions.blocksParty()||this.partyRejoining()){this.companions.blockExit();return true}this.exitConsumed=true;d.clearDone=true;this.save();this.complete()}
   return true;
  }
  postFrame(dt){
