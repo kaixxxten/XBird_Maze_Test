@@ -13,7 +13,11 @@ window.XBMobileUI=(()=>{
   document.getElementById('fullscreenToggle').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{document.getElementById('fullscreenToggle').hidden=true}};
   document.getElementById('fullscreenToggle').hidden=!document.documentElement.requestFullscreen;
  }
- function paginate(text,node){if(!mobile())return [text];const chars=Array.from(text),out=[];node.style.fontSize='14px';node.textContent=text;if(node.scrollHeight>node.clientHeight){node.style.fontSize='13px'}
+ function paginate(text,node){
+  // Read the active CSS layout, independently of camera and intro preferences.
+  node.style.removeProperty('font-size');
+  if(getComputedStyle(node).getPropertyValue('--touch-dialogue').trim()!=='1')return [text];
+  const chars=Array.from(text),out=[];node.style.fontSize='14px';node.textContent=text;if(node.scrollHeight>node.clientHeight){node.style.fontSize='13px'}
   let offset=0;while(offset<chars.length){let lo=1,hi=chars.length-offset,fit=0;while(lo<=hi){const mid=(lo+hi)>>1;node.textContent=chars.slice(offset,offset+mid).join('');if(node.scrollHeight<=node.clientHeight+1){fit=mid;lo=mid+1}else hi=mid-1}fit=Math.max(1,fit);let end=offset+fit;
    // Keep Japanese closing punctuation with the preceding phrase where possible.
    if(end<chars.length&&/[、。！？）」』】]/u.test(chars[end])&&fit>1)end--;
