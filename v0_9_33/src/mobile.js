@@ -1,9 +1,18 @@
 /* Screen-space controls and dialogue. World movement and collision stay in game.js. */
 window.XBMobileUI=(()=>{
+ const appleTouch=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+ const touchDevice=appleTouch||matchMedia('(pointer:coarse)').matches;
+ const landscape=matchMedia('(orientation:landscape)');
+ const rotateNeeded=()=>touchDevice&&landscape.matches;
  const mobile=()=>innerWidth<=700||matchMedia('(pointer:coarse)').matches;
  let pointer=null,dpad=null,setDirection=()=>{},pages=[],pageText=null;
  function clearTouch(){const old=pointer;pointer=null;if(old!==null&&dpad?.hasPointerCapture?.(old))try{dpad.releasePointerCapture(old)}catch{}setDirection(null);document.querySelectorAll('[data-dir]').forEach(b=>b.classList.remove('active'))}
- function startFullscreen(){const n=navigator,ipad=/iPad/.test(n.userAgent)||(n.platform==='MacIntel'&&n.maxTouchPoints>1);if(ipad&&!document.fullscreenElement&&document.documentElement.requestFullscreen)try{document.documentElement.requestFullscreen().catch(()=>{})}catch{}}
+ function pseudo(on){
+  document.body.classList.toggle('pseudo-fullscreen',on);
+  document.getElementById('fullscreenToggle').setAttribute('aria-pressed',String(on));
+  dispatchEvent(new Event('resize'));
+ }
+ function startFullscreen(){if(appleTouch)pseudo(true)}
  function directionAt(e){const b=dpad.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)return null;const hit=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-dir]');if(hit)return hit.dataset.dir;const x=e.clientX-b.left-b.width/2,y=e.clientY-b.top-b.height/2;return Math.abs(x)>Math.abs(y)?x>0?'right':'left':y>0?'down':'up'}
  function install(direction,activity){setDirection=direction;dpad=document.querySelector('.dpad');
   const apply=e=>{const dir=directionAt(e);setDirection(dir);document.querySelectorAll('[data-dir]').forEach(b=>b.classList.toggle('active',b.dataset.dir===dir))};
@@ -11,8 +20,18 @@ window.XBMobileUI=(()=>{
   dpad.addEventListener('pointermove',e=>{if(e.pointerId===pointer){e.preventDefault();apply(e)}});
   for(const event of ['pointerup','pointercancel','lostpointercapture'])dpad.addEventListener(event,e=>{if(e.pointerId===pointer)clearTouch()});
   for(const el of [dpad,document.getElementById('touchAction'),document.getElementById('game')])for(const event of ['contextmenu','selectstart','dragstart'])el.addEventListener(event,e=>e.preventDefault());
-  document.getElementById('fullscreenToggle').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{document.getElementById('fullscreenToggle').hidden=true}};
-  document.getElementById('fullscreenToggle').hidden=!document.documentElement.requestFullscreen;
+  const toggle=document.getElementById('fullscreenToggle');
+  toggle.hidden=!appleTouch&&!document.documentElement.requestFullscreen;
+  toggle.onclick=async()=>{
+   if(appleTouch){pseudo(!document.body.classList.contains('pseudo-fullscreen'));return}
+   try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{}
+  };
+  document.body.classList.toggle('touch-device',touchDevice);
+  const notice=document.createElement('div');notice.className='rotate-notice';
+  notice.textContent='端末を縦向きにしてプレイしてください。';document.body.append(notice);
+  const rotate=()=>{notice.hidden=!rotateNeeded();clearTouch();document.querySelector('.shell').inert=rotateNeeded()};
+  landscape.addEventListener('change',rotate);rotate();
+
  }
  function paginate(text,node){
   // Read the active CSS layout, independently of camera and intro preferences.
@@ -34,5 +53,5 @@ window.XBMobileUI=(()=>{
  function reflow(){if(pageText?.isConnected)showDialogue((pageText.dataset.fullText||pageText.textContent)+pages.join(''))}
  addEventListener('resize',reflow);
  addEventListener('blur',clearTouch);addEventListener('pagehide',clearTouch);
- return {mobile,install,clearTouch,startFullscreen,showDialogue,advanceDialogue,paginate};
+ return {mobile,rotateNeeded,install,clearTouch,startFullscreen,showDialogue,advanceDialogue,paginate};
 })();

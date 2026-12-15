@@ -239,7 +239,7 @@
       if(!treasures.open(chest,autoQuizRoute)){state.autoEvent=null;state.phase='explore';record('auto-chest-open-failed',{chest:chest.id})}
     });
   }
-  function questionCard(q,auto,label){return card('<p class="label">'+label+'</p><p class="dialogue-text quiz-question" data-question-type="'+(q.questionType||'choice')+'">'+q.question+'</p><div class="options">'+q.options.map((a,i)=>'<button data-answer="'+i+'" '+(auto?'disabled':'')+'><small>0'+(i+1)+'</small>'+a+'</button>').join('')+'</div>')}
+  function questionCard(q,auto,label){return card('<p class="label">'+label+'</p><p class="dialogue-text quiz-question" data-question-type="'+(q.questionType||'choice')+'">'+q.question.replace(/\n[\t ]*\n+/g,'\n')+'</p><div class="options">'+q.options.map((a,i)=>'<button data-answer="'+i+'" '+(auto?'disabled':'')+'><small>0'+(i+1)+'</small>'+a+'</button>').join('')+'</div>')}
   function quiz(){
     if(m.id==='D'&&dungeon.solo()){dungeon.dialogue('questionBlocked',()=>{state.phase='explore'});return}
     state.autoEvent=null;
@@ -381,8 +381,7 @@
     const followPath=partyIndependent()?[followFrom]:followerTrail.plan(m,followFrom,leadTo,state.follower.id,state.gateOpen,distance);
     state.trail=followerTrail.points.map(p=>({...p}));state.leader.dir=dir;
     const followTo=followPath.at(-1);
-    const fastWalk=state.phase==='explore'&&touchDir&&matchMedia('(pointer:coarse)').matches;
-    state.step={elapsed:0,duration:m.movement.stepSeconds*distance/T/(fastWalk?1.25:1),leadFrom,leadTo,leadPath,followFrom,followTo,followPath};
+    state.step={elapsed:0,duration:m.movement.stepSeconds*distance/T,leadFrom,leadTo,leadPath,followFrom,followTo,followPath};
     return true;
   }
   function stopActors(){for(const p of partyIndependent()?[state.leader]:[state.leader,state.follower])E.animate(p,0,false,C)}
@@ -480,7 +479,7 @@
     }
     if(!state.step&&state.phase!=='auto'&&!touchDir&&!keys.length)stopActors();
   }
-  function frame(now){const dt=Math.min(.1,Math.max(0,(now-lastTime)/1000||0));lastTime=now;if(backgroundPaused||document.hidden||records.open||XBOnline.paused){requestAnimationFrame(frame);return}if(!ending.roll)sound.scene(state.phase==='info'&&infoReturn==='title'?{...state,phase:'title'}:state);if(ending.roll){itemDisplay.hide();ending.advance(dt);requestAnimationFrame(frame);return}if(!developmentPaused){activePlaySeconds+=dt;tickTimers(dt);update(dt);if(!dungeon?.suspendsCompanions()&&!cooperation?.suspendsCompanions()&&!camera.active&&!(m.id==='E'&&mazeE.warp?.npc))companions.tick(dt,!!(keys.length||touchDir));treasures.tick(dt,dungeon?.suspendsCompanions()||!!camera.active);dungeon?.postFrame(dt);cooperation?.postFrame(dt);}if(activePlaySeconds-lastAutoAt>=10)saveAuto();itemDisplay.sync();syncCommunication();renderer.draw(state,now);companions.layout();camera.layoutParty();progressView.markers();updateLeaderControl();
+  function frame(now){const dt=Math.min(.1,Math.max(0,(now-lastTime)/1000||0));lastTime=now;if(backgroundPaused||document.hidden||XBMobileUI.rotateNeeded()||records.open||XBOnline.paused){requestAnimationFrame(frame);return}if(!ending.roll)sound.scene(state.phase==='info'&&infoReturn==='title'?{...state,phase:'title'}:state);if(ending.roll){itemDisplay.hide();ending.advance(dt);requestAnimationFrame(frame);return}if(!developmentPaused){activePlaySeconds+=dt;tickTimers(dt);update(dt);if(!dungeon?.suspendsCompanions()&&!cooperation?.suspendsCompanions()&&!camera.active&&!(m.id==='E'&&mazeE.warp?.npc))companions.tick(dt,!!(keys.length||touchDir));treasures.tick(dt,dungeon?.suspendsCompanions()||!!camera.active);dungeon?.postFrame(dt);cooperation?.postFrame(dt);}if(activePlaySeconds-lastAutoAt>=10)saveAuto();itemDisplay.sync();syncCommunication();renderer.draw(state,now);companions.layout();camera.layoutParty();progressView.markers();updateLeaderControl();
     if(renderer.debug){
       const r=renderer,box=r.canvas.getBoundingClientRect();
       const actor=p=>{const a=r.actorMetrics(p);return {id:p.id,x:p.x,y:p.y,dir:p.dir,frame:p.frame,moving:p.moving,pixelX:Math.round((p.x-r.camera.x)*r.viewScale-a.width/2),pixelY:Math.round((p.y-r.camera.y)*r.viewScale-a.foot),width:a.width,height:a.height,allowed:E.allowed(m,p.x,p.y,p.id,state.gateOpen)}};
@@ -747,7 +746,19 @@
       clearInput();session++;timers=[];dialogue=[];dialogueOptions=null;afterDialogue=null;infoReturn=null;pendingLeaderSwitch=false;hallProgress=null;hallProgressAttempt=null;
       persistent.value=restored;state=structuredClone(g.state);progress=structuredClone(g.progress);maskOn=g.maskOn;selectedLeader=g.selectedLeader;
       m=target;T=m.tileSize;
-      if(g.layout){m.collision=structuredClone(g.layout.collision);m.rows=g.layout.rows.slice();E.releaseNavigation(m)}
+      const legacyLayout=g.layout&&Number(g.version.split('.').at(-1))<35;
+      const oldMap=legacyLayout?{...m,collision:g.layout.collision,rows:g.layout.rows}:null;
+      if(g.layout){
+       const authored=m.collision;
+       m.collision=structuredClone(g.layout.collision);m.rows=g.layout.rows.slice();E.releaseNavigation(m);
+       if(legacyLayout&&m.collision.type!=='grid'){
+        const fixtures=(authored.blocked||[]).filter(b=>b.fixture||b.id==='sushi-base');
+        const ids=new Set(fixtures.map(b=>b.id));
+        m.collision.blocked=[...(m.collision.blocked||[]).filter(b=>!ids.has(b.id)),...fixtures];
+        if(id==='H')m.collision.walkable=structuredClone(authored.walkable);
+        m.rows=null;
+       }
+      }
       renderer.setRegion(m);companions.sceneReset();dungeon.onNewRun();cooperation.onNewRun();
       if(g.runtime){
         restoreController(companions,g.runtime.companion);
@@ -763,8 +774,24 @@
       mazeG.onEnter(id);
       if(id==='G'&&g.fish)mazeG.fish=structuredClone(g.fish);
       if(id==='E'){mazeE.enter();Object.assign(mazeE.latches,g.warpLatch)}
+      let adjusted=false;
+      if(oldMap){
+       for(const actor of [state.leader,state.follower]){
+        if(E.allowed(m,actor.x,actor.y,actor.id,state.gateOpen))continue;
+        if(!E.allowed(oldMap,actor.x,actor.y,actor.id,state.gateOpen))throw Error('Invalid saved position');
+        const other=actor===state.leader?state.follower:state.leader,candidates=[];
+        for(let dx=-120;dx<=120;dx+=6)for(let dy=-120;dy<=120;dy+=6){
+         const p={x:actor.x+dx,y:actor.y+dy};
+         if(E.partySeparated(m,{...actor,...p},other)&&E.allowed(m,p.x,p.y,actor.id,state.gateOpen)&&
+            E.segmentAllowed(oldMap,actor,p,actor.id,state.gateOpen))candidates.push(p);
+        }
+        candidates.sort((a,b)=>Math.hypot(a.x-actor.x,a.y-actor.y)-Math.hypot(b.x-actor.x,b.y-actor.y));
+        if(!candidates.length)throw Error('No safe saved position');
+        Object.assign(actor,candidates[0]);adjusted=true;
+       }
+      }
       if(![state.leader,state.follower].every(p=>E.allowed(m,p.x,p.y,p.id,state.gateOpen)))throw Error('Invalid actor position');
-      resetTrail(g.trail);activePlaySeconds=g.activePlaySeconds;clearInput();
+      resetTrail(adjusted?null:g.trail);activePlaySeconds=g.activePlaySeconds;clearInput();
     }catch(error){
       Object.assign(target,previous.layout);E.releaseNavigation(target);
       m=previous.m;T=m.tileSize;state=previous.state;progress=previous.progress;maskOn=previous.maskOn;selectedLeader=previous.selectedLeader;
@@ -779,6 +806,7 @@
     if(previous.m.id!==id)releaseRegion(previous.m.id);
   }
   const records=new XBRecords({store:persistent,valid:validRecord,regionName:id=>D.regions[id].name,clearInput,toast,
+    prepareOpen:()=>{if(state.phase==='explore'&&state.step?.followOnly)cancelContactStep(true)},
     available:()=>state.phase==='title'||state.phase==='explore'&&!camera.active&&!ending.roll&&!state.step&&!state.autoEvent&&!state.gateOpening&&!state.pendingGateOpening,canSave:saveable,capture:captureRecord,restore:restoreRecord});
   const autoKey=persistent.key+'.auto.v1';
   let lastAutoAt=-Infinity,autoPending=false;

@@ -185,7 +185,7 @@ window.XBMazeG=class {
   if(!auto){
    if(this.target()?.fish!==f)return false;
    if(f.kind==='blue')this.endHunt(this.companions.detached,'player');
-   if(f.kind==='blue'&&g.blinks<2&&g.blinkCooldown<=0&&this.random()<.20&&this.blink(f))return true;
+   if(f.kind==='blue'&&g.blinks<2)return this.blink(f);
   }
   this.fish.splice(this.fish.indexOf(f),1);g.caught[f.id]=true;
   this.record('G-caught',{id:f.id,auto});

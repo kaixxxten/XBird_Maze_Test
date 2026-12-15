@@ -18,7 +18,22 @@ window.XBCompanions=class {
  graph(){const m=this.getMap(),s=this.getState(),E=this.E,start=E.tile(s.follower,m),key=p=>p.x+','+p.y;if(!this.safeTile(m,start))return null;const limit=m.id==='G'&&this.detached?.gKey?1200:this.cfg.departure.searchTiles[m.id]??this.cfg.departure.searchTiles.default,nodes=new Map(),q=[{...start,d:0,parent:null}];nodes.set(key(start),q[0]);for(let i=0;i<q.length;i++){const a=q[i];if(a.d>=limit)continue;for(const [dx,dy]of [[0,-1],[1,0],[0,1],[-1,0]]){const b={x:a.x+dx,y:a.y+dy,d:a.d+1,parent:a};if(nodes.has(key(b))||!this.safeTile(m,b)||!this.segmentSafe(E.center(a,m),E.center(b,m)))continue;nodes.set(key(b),b);q.push(b)}}return (m.id==='E'&&this.detached?.eWarped||nodes.has(key(E.tile(s.leader,m))))?{nodes,all:q,start,key}:null}
  route(g,node){const result=this._base_route(g,node);return result&&result.slice(1).every((p,i)=>this.segmentSafe(result[i],p))?result:null}
  candidates(g,includeIntuition=true){const m=this.getMap(),E=this.E,s=this.getState(),scene=this.data.interactionObjects.scenes[m.id]||{},out=Object.fromEntries(Object.keys(this.cfg.behaviors).map(id=>[id,[]]));for(const n of g.all){if(!n.d)continue;const walls=this.wallSides(n);if(n.d>=2){out.wander.push({node:n});out.dash.push({node:n})}if(walls.length)out.wall.push({node:n,dir:walls[0].dir});if(walls.some(a=>walls.some(b=>a.dx*b.dx+a.dy*b.dy===0))){out.sleep.push({node:n,dir:walls[0].dir});out.corner.push({node:n,dir:walls[0].dir})};if(this.birdDistance(n)>=.7&&this.birdDistance(n)<=Math.max(2,this.E.partyGap(m,s.leader,s.follower)/m.tileSize*1.6)&&this.E.partySeparated(m,s.leader,{...s.follower,...E.center(n,m)})&&this.segmentSafe(E.center(n,m),s.leader))out.approach.push({node:n})}
-  const lamps=[...(scene.lamps||[]),...(scene.useSceneLamps!==false?(m.lamps||[]).map((p,i)=>({...E.center(p,m),id:m.id+'_Lamp_'+String(i+1).padStart(2,'0')})):[])];for(const lamp of lamps){if(scene.lampImageLayer&&!this.renderer.images['scenery-'+m.id+'-'+scene.lampImageLayer])continue;let node;if(lamp.standWorld)node=g.nodes.get(g.key(E.tile(lamp.standWorld,m)));else node=g.all.filter(n=>n.d>0&&Math.hypot(E.center(n,m).x-lamp.x,E.center(n,m).y-lamp.y)<=m.tileSize*3.5).sort((a,b)=>Math.hypot(E.center(a,m).x-lamp.x,E.center(a,m).y-(lamp.y+m.tileSize*2))-Math.hypot(E.center(b,m).x-lamp.x,E.center(b,m).y-(lamp.y+m.tileSize*2)))[0];if(node?.d){const p=E.center(node,m),dx=lamp.x-p.x,dy=lamp.y-p.y;out.lamp.push({node,dir:Math.abs(dx)>Math.abs(dy)?(dx>0?2:1):(dy>0?0:3),object:lamp.id||'Lamp',lookAt:{x:lamp.x,y:lamp.y}})}}
+  const fixtures=(m.collision.blocked||[]).filter(f=>f.fixture&&(!f.room||f.room===this.renderer.cooperation?.saved.room));
+  const lamps=fixtures.map(f=>{
+   const x=f.x+f.width/2,y=f.y+f.height/2;
+   const authored=(scene.lamps||[]).filter(p=>Math.hypot(p.x-x,p.y-y)<130).sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y))[0];
+   return {x,y,id:authored?.id||f.id,standWorld:authored?.standWorld};
+  });
+  if(m.id==='HUB'&&!this.renderer.ending?.open){const north=scene.lamps?.find(l=>l.id==='north');if(north)lamps.push(north)}
+  for(const lamp of lamps){
+   const distance=n=>{const p=E.center(n,m);return Math.hypot(p.x-lamp.x,p.y-lamp.y)};
+   const min=m.tileSize*1.15;
+   let node=lamp.standWorld&&g.nodes.get(g.key(E.tile(lamp.standWorld,m)));
+   if(!node?.d||distance(node)<min){
+    const near=g.all.filter(n=>n.d>0&&distance(n)>=min&&distance(n)<=Math.max(130,m.tileSize*4));
+    node=near.sort((a,b)=>Math.abs(distance(a)-2*m.tileSize)-Math.abs(distance(b)-2*m.tileSize))[0];
+   }
+   if(node?.d){const p=E.center(node,m),dx=lamp.x-p.x,dy=lamp.y-p.y;out.lamp.push({node,dir:Math.abs(dx)>Math.abs(dy)?(dx>0?2:1):(dy>0?0:3),object:lamp.id||'Lamp',lookAt:{x:lamp.x,y:lamp.y}})}}
   for(const [kind,list]of Object.entries(scene.destinations||{}))for(const p of list){const node=g.nodes.get(g.key(E.tile(p,m)));if(node&&out[kind])out[kind].push({node,dir:p.dir??0})}if(g.all.length>8)out.circuit=this.farPool(out.wander).slice(0,1);
   if(includeIntuition)this.loadIntuition(g,out);for(const [kind,list]of Object.entries(out))if(Array.isArray(list))out[kind]=list.filter(t=>this.E.partySeparated(m,s.leader,{...s.follower,...E.center(t.node,m)}));return out;
  }

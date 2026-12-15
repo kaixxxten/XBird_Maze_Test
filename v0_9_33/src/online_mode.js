@@ -5,7 +5,7 @@
  const publicIds=new Set(['rescue10','allBehaviors','wake5','exWrong3','unmaskedClear','intuitionExit','aSushiComplete','memoryPerfect']);
  const mode=window.XBOnline={developer,paused:false,allowed:id=>developer||['HUB','A','B','C'].includes(id),
  configure(d){
-  d.manifest.release='0.9.34-online2';d.manifest.edition=developer?'online-developer':'friends';
+  d.manifest.release='0.9.35-online3';d.manifest.edition=developer?'online-developer':'friends';
   d.achievements.storageKey=developer?'XBird_Maze.online.full-test.progress.v1':'XBird_Maze.friends.ABC.progress.v1';
   d.camera.storageKey+=developer?'.online-dev':'.friends';d.sounds.storageKey+=developer?'.online-dev':'.friends';
   if(!developer){

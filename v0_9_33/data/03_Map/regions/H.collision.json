@@ -1,1 +1,84 @@
-{"type":"shapes","walkable":[{"type":"rect","x":1350,"y":916,"width":300,"height":4584}],"blocked":[]}
+{
+  "type": "shapes",
+  "walkable": [
+    {
+      "type": "rect",
+      "x": 1380,
+      "y": 916,
+      "width": 240,
+      "height": 4584
+    }
+  ],
+  "blocked": [
+    {
+      "type": "rect",
+      "id": "torch-base-1",
+      "x": 1358,
+      "y": 3050,
+      "width": 28,
+      "height": 20,
+      "fixture": {
+        "x": 1351,
+        "y": 2987,
+        "width": 42,
+        "height": 85
+      }
+    },
+    {
+      "type": "rect",
+      "id": "torch-base-2",
+      "x": 1364,
+      "y": 1286,
+      "width": 28,
+      "height": 20,
+      "fixture": {
+        "x": 1355,
+        "y": 1223,
+        "width": 46,
+        "height": 85
+      }
+    },
+    {
+      "type": "rect",
+      "id": "torch-base-3",
+      "x": 1374,
+      "y": 4670,
+      "width": 28,
+      "height": 20,
+      "fixture": {
+        "x": 1367,
+        "y": 4607,
+        "width": 42,
+        "height": 85
+      }
+    },
+    {
+      "type": "rect",
+      "id": "torch-base-4",
+      "x": 1618,
+      "y": 3730,
+      "width": 28,
+      "height": 20,
+      "fixture": {
+        "x": 1611,
+        "y": 3667,
+        "width": 42,
+        "height": 85
+      }
+    },
+    {
+      "type": "rect",
+      "id": "torch-base-5",
+      "x": 1624,
+      "y": 1966,
+      "width": 28,
+      "height": 20,
+      "fixture": {
+        "x": 1615,
+        "y": 1903,
+        "width": 46,
+        "height": 85
+      }
+    }
+  ]
+}

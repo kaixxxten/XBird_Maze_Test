@@ -33,6 +33,7 @@ window.XBRecords=class {
  }
  show(){
   if(this.open)return;
+  this.prepareOpen?.();
   if(!this.available()){this.toast('今は記録できません。');return}
   this.clearInput();this.mode=this.canSave()?'save':'load';this.message='';
   this.dialog.showModal();this.render();

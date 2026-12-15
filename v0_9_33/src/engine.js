@@ -103,7 +103,20 @@ function createXBEngine(){
  }
  function prepareMap(m){
   if(m.rows)return;
-  m.rows=[];for(let y=0;y<m.height;y++){let row='';for(let x=0;x<m.width;x++){const p=center({x,y},m);row+=allowed(m,p.x,p.y)?'.':'#'}m.rows.push(row)}
+  const col=m.collision,rects=col.type==='shapes'&&rectangular(col),foot=footRect(m,0,0),t=m.tileSize;
+  m.rows=[];
+  for(let y=0;y<m.height;y++){
+   const row=Array(m.width).fill('#');
+   // Every legal footprint must include its centre in the walkable union.
+   const ranges=rects?walkIntervals(col,'h',(y+.5)*t+foot.y+foot.height/2):[[0,m.width*t]];
+   for(const [lo,hi] of ranges){
+    const end=Math.min(m.width-1,Math.floor(hi/t-.5));
+    for(let x=Math.max(0,Math.ceil(lo/t-.5));x<=end;x++){
+     const p=center({x,y},m);if(allowed(m,p.x,p.y))row[x]='.';
+    }
+   }
+   m.rows.push(row.join(''));
+  }
  }
  function walkable(m,x,y,open=true){
   if(m.rows?.[y]?.[x]!=='.')return false;const g=m.gate;
@@ -293,6 +306,7 @@ function createXBEngine(){
    if(m.gate?.image)add('gate-'+m.id,m.gate.imageBounds);for(const q of m.quizStages||[])add('quiz-'+m.id+'-'+q.stageId,q.markerCrop,true);
    for(const chest of data.treasures.scenes[m.id]?.chests||[])add('chest-'+m.id+'-'+chest.id,chest.bounds);
   }
+  if(!specs.size)return;
   const canvas=document.createElement('canvas');canvas.width=canvas.height=1024;const c=canvas.getContext('2d',{willReadFrequently:true});c.imageSmoothingEnabled=false;
   // Native-resolution tiles avoid oversized GPU textures. Transparent overlay
   // tiles are omitted; PNG bytes and every visible pixel remain unchanged.
@@ -377,7 +391,10 @@ function createXBEngine(){
   }
   visible(bounds,margin=0){const camera=this.camera,w=this.canvas.width/this.viewScale,h=this.canvas.height/this.viewScale;return bounds.x+bounds.width>=camera.x-margin&&bounds.y+bounds.height>=camera.y-margin&&bounds.x<=camera.x+w+margin&&bounds.y<=camera.y+h+margin}
   worldImage(c,im,bounds=null,offsetY=0){
-   if(im?.worldTiles){for(const tile of im.worldTiles){const b={x:tile.x,y:tile.y+offsetY,width:tile.width,height:tile.height};if(this.visible(b))c.drawImage(tile.source,tile.x,tile.y+offsetY)}return}
+   if(im?.worldTiles){for(const tile of im.worldTiles){const b={x:tile.x,y:tile.y+offsetY,width:tile.width,height:tile.height};if(!this.visible(b))continue;
+    if(!bounds){c.drawImage(tile.source,tile.x,b.y);continue}
+    const x=Math.max(tile.x,bounds.x),y=Math.max(tile.y,bounds.y),w=Math.min(tile.x+tile.width,bounds.x+bounds.width)-x,h=Math.min(tile.y+tile.height,bounds.y+bounds.height)-y;
+    if(w>0&&h>0)c.drawImage(tile.source,x-tile.x,y-tile.y,w,h,x,y+offsetY,w,h)}return}
    if(!im)return;const b=bounds||{x:0,y:0,width:im.width,height:im.height},cam=this.camera,scale=this.viewScale;
    const x=Math.max(0,b.x,Math.floor(cam.x)-1),y=Math.max(0,b.y,Math.floor(cam.y-offsetY)-1),right=Math.min(im.width,b.x+b.width,Math.ceil(cam.x+this.canvas.width/scale)+1),bottom=Math.min(im.height,b.y+b.height,Math.ceil(cam.y+this.canvas.height/scale-offsetY)+1);
    if(right>x&&bottom>y)c.drawImage(im,x,y,right-x,bottom-y,x,y+offsetY,right-x,bottom-y);
@@ -427,8 +444,44 @@ function createXBEngine(){
    if(this.treasures)for(const chest of this.treasures.chests(m))objects.push({kind:'chest',chest,x:chest.bounds.x,y:chest.bounds.y,depth:chest.bounds.y+chest.bounds.height});
    objects.push(...(this.dungeon?.objects(state)||[]),...(this.cooperation?.objects(state)||[]));
    if(m.gate&&!state.gateOpen)objects.push({kind:'gate',x:m.gate.x*t,y:m.gate.y*t,depth:(m.gate.y+m.gate.height)*t});
+   // Leave each visible torch body for the same depth pass as the actors.
+   // The painted halo stays on the map and never contributes to its footprint.
+   const fixtures=(m.collision.blocked||[]).filter(f=>f.fixture&&this.visible(f.fixture)&&(!f.room||f.room===this.cooperation?.saved.room));
+   const actorsBehind=f=>[state.leader,state.follower].some(p=>{
+    if(p.y>=f.y+f.height)return false;
+    const a=this.actorMetrics(p,scale);
+    return overlap(f.fixture,{x:p.x-a.width/(2*scale),y:p.y-a.foot/scale,width:a.width/scale,height:a.height/scale});
+   });
+   // In F/H the bracket is painted directly on the wall. Only its core can
+   // overlap a sprite behind it, never the surrounding wall or lighting.
+   if(m.construction)for(const f of fixtures.filter(actorsBehind))objects.push({kind:'painted-torch',bounds:f.fixture,depth:f.y+f.height});
+   const paintLampLayer=(layer)=>{
+    if(layer==='hall')this.sceneLayer('foreground-HUB');
+    else if(layer==='blue-lamps')this.dungeon.drawBlueLayer(c);
+    else if(m.id==='C')this.cooperation.drawLamps(c);
+    else this.sceneLayer('scenery-'+m.id+'-'+layer);
+   };
+   for(const layer of (m.id==='HUB'?['hall']:(m.foregroundLayers||[]).map(l=>l.id))){
+    if(!['hall','lamps','blue-lamps'].includes(layer)){this.sceneLayer('scenery-'+m.id+'-'+layer);continue}
+    const parts=fixtures.filter(f=>!!f.blue===(layer==='blue-lamps')&&actorsBehind(f));
+    if(!parts.length){paintLampLayer(layer);continue}
+    c.save();c.beginPath();c.rect(cx-1,cy-1,w+2,h+2);
+    for(const f of parts){const b=f.fixture;c.rect(b.x,b.y,b.width,b.height);
+     objects.push({kind:'torch-slice',layer,bounds:b,depth:f.y+f.height})}
+    c.clip('evenodd');paintLampLayer(layer);c.restore();
+   }
    objects.sort((a,b)=>a.depth-b.depth);
    for(const o of objects){if(o.bounds?!overlap(o.bounds,{x:cx-100,y:cy-100,width:w+200,height:h+200}):(o.x<cx-220||o.x>cx+w+220||o.y<cy-200||o.y>cy+h+220))continue;
+    if(o.kind==='painted-torch'){
+     const b=o.bounds,mid=b.x+b.width/2,y=b.y,cup=y+b.height*.48;
+     c.save();c.beginPath();c.moveTo(mid,y+4);c.lineTo(mid+b.width*.4,cup);
+     c.lineTo(mid+b.width*.2,cup+9);c.lineTo(mid+4,y+b.height-6);c.lineTo(mid-4,y+b.height-6);
+     c.lineTo(mid-b.width*.2,cup+9);c.lineTo(mid-b.width*.4,cup);c.closePath();c.clip();
+     this.worldImage(c,im['ground-'+m.id],b);c.restore();continue;
+    }
+    if(o.kind==='torch-slice'){
+     const b=o.bounds;c.save();c.beginPath();c.rect(b.x,b.y,b.width,b.height);c.clip();paintLampLayer(o.layer);c.restore();continue;
+    }
     if(o.kind.startsWith('d-'))this.dungeon.drawObject(c,o,im);if(o.kind==='c-gate')this.cooperation.drawObject(c,o);
     if(o.kind==='wall')c.drawImage(o.front?im.wall:im.cap,o.x,o.y-72);
     if(o.kind==='portal')c.drawImage(im['portal-'+o.direction],o.x,o.y);
@@ -447,9 +500,7 @@ function createXBEngine(){
      c.drawImage(atlas,f*fw,row*fh,fw,fh,p.x-a.width/scale/2,p.y-a.foot/scale,a.width/scale,a.height/scale);c.restore();
     }
    }
-   // Foreground shares the background transform and never enters collision.
-   for(const layer of m.foregroundLayers||[])if(m.id==='C'&&layer.id==='lamps'&&this.cooperation)this.cooperation.drawLamps(c);else if(m.id==='D'&&layer.id==='blue-lamps'&&this.dungeon)this.dungeon.drawBlueLayer(c);else this.sceneLayer('scenery-'+m.id+'-'+layer.id);
-   this.sceneLayer('foreground-'+m.id);
+   if(m.id!=='HUB')this.sceneLayer('foreground-'+m.id);
    if(m.render.environmentLighting??!full){c.fillStyle='rgba(9,19,25,.12)';c.fillRect(cx,cy,w,h);c.globalCompositeOperation='screen';for(const l of m.lamps||[]){const p=center(l,m);if(p.x<cx-96||p.x>cx+w+96||p.y<cy-96||p.y>cy+h+96)continue;c.drawImage(im.glow,p.x-96,p.y-116)}c.globalCompositeOperation='source-over'}
    if(m.id==='G')this.mazeG.draw(c,state);
    this.fog?.draw(state);
