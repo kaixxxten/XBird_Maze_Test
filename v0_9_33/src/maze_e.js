@@ -90,6 +90,8 @@ window.XBMazeE=class {
   }
  }
  alpha(actor){const w=this.warp;return w?.actors.includes(actor)?Math.min(1,Math.abs(w.time-.6)/.38):1}
+ // Original yellow paint bounds: x1204..1502, y1501..1809. Inset avoids ragged edges.
+ atQuestion(actor=this.state().leader){return actor.x>=1215&&actor.x<=1490&&actor.y>=1515&&actor.y<=1790}
  event(){
   if(this.warp||this.state().phase!=='explore')return false;
   const p=this.state().leader,near=(x,y,r)=>Math.hypot(p.x-x,p.y-y)<=r;
@@ -99,7 +101,7 @@ window.XBMazeE=class {
   if(!this.done('gate3')&&!this.done('fakeVisit')&&near(1050,120,110)){
    this.talk([['バード',"あれ…？出口じゃないのか？\n外に出られないぞ…。"],['エクス','不思議だね～。']],()=>{this.mark('fakeVisit');this.resume()});return true
   }
-  if(!this.done('gate2')&&((p.x>=900&&p.x<1200&&Math.abs(p.y-1230)<=35)||(p.y>=1500&&p.y<1800&&Math.abs(p.x-1840)<=35))){
+  if(!this.done('gate2')&&this.atQuestion(p)){
    this.choose();return true
   }
   return false;
