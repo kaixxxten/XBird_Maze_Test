@@ -216,7 +216,25 @@ window.XBCooperationC=class {
  drawObject(c,o){const g=o.gate,open=g.group===1?this.saved.room1Open:this.saved.crossGates[g.id.endsWith('left')?'left':'right'],t=g.group===2?(this.crossAnimations.get(g.id)?.progress??(open?1:0)):open?1:this.roomGate?.group===g.group?this.roomGate.elapsed/this.cfg.gateSeconds:0;if(t>=1)return;const b=g.imageBounds;c.save();c.beginPath();c.rect(b.x,b.y,b.width,b.height);c.clip();this.renderer.worldImage(c,this.renderer.images['prop-C-C-gate-'+g.id],b,-g.risePixels*t);c.restore()}
  actorVisual(p){if(!this.active())return null;const plate=this.cfg.switches.find(q=>this.E.contains(q.trigger,p.x,p.y)),sink=plate?this.depression(plate.id)*this.cfg.plateSinkPixels:0,f=this.fall;if(f&&!f.returned){const t=f.stage==='drop'?Math.min(1,f.elapsed/this.cfg.fallSeconds):0;return {normalSprite:true,...(['panic','cry'].includes(f.stage)?{frame:this.data.characters.animation.walkCycle[Math.floor((f.airElapsed||0)*1000*this.cfg.airPanicSpeed/this.data.characters.animation.frameMs)%this.data.characters.animation.walkCycle.length]}:{}),alpha:f.stage==='drop'?1-Math.max(0,(t-.45)/.55):1,drop:(f.black?0:sink)+(f.stage==='drop'?this.cfg.fallDistanceWorld*t*t:['hover','panic','cry'].includes(f.stage)?-3:0)}}return {alpha:1,drop:sink}}
 
- drawRoomMask(c){if(!this.active())return;const b=this.roomBounds(),r=this.renderer,scale=r.viewScale||1,v={x:r.camera.x,y:r.camera.y,width:r.canvas.width/scale,height:r.canvas.height/scale},right=b.x+b.width,bottom=b.y+b.height;c.save();c.fillStyle='#000000';c.fillRect(v.x,v.y,v.width,Math.max(0,b.y-v.y));c.fillRect(v.x,Math.max(v.y,bottom),v.width,Math.max(0,v.y+v.height-bottom));c.fillRect(v.x,b.y,Math.max(0,b.x-v.x),b.height);c.fillRect(right,b.y,Math.max(0,v.x+v.width-right),b.height);c.restore()}
+ drawNorthMask(c,v,b){
+  const opening=this.roomGate?.group===2?Math.min(1,this.roomGate.elapsed):0;
+  const light=this.saved.room===2?(this.saved.room2Open?1:opening):0;
+  const height=Math.max(0,b.y-v.y);
+  if(!light||!height){c.fillRect(v.x,v.y,v.width,height);return}
+  const door=this.cfg.roomTransitions.find(link=>link.from===2&&link.to===3);
+  const strip=Math.min(height,105),top=b.y-strip,right=v.x+v.width;
+  c.fillRect(v.x,v.y,v.width,height-strip);
+  let left=v.x;
+  for(const lane of door.lanes){
+   const start=Math.max(left,lane.minX),end=Math.min(right,lane.maxX);
+   if(end<=start)continue;
+   c.fillRect(left,top,start-left,strip);
+   c.save();c.globalAlpha*=1-light;c.fillRect(start,top,end-start,strip);c.restore();
+   left=end;
+  }
+  c.fillRect(left,top,right-left,strip);
+ }
+ drawRoomMask(c){if(!this.active())return;const b=this.roomBounds(),r=this.renderer,scale=r.viewScale||1,v={x:r.camera.x,y:r.camera.y,width:r.canvas.width/scale,height:r.canvas.height/scale},right=b.x+b.width,bottom=b.y+b.height;c.save();c.fillStyle='#000000';this.drawNorthMask(c,v,b);c.fillRect(v.x,Math.max(v.y,bottom),v.width,Math.max(0,v.y+v.height-bottom));c.fillRect(v.x,b.y,Math.max(0,b.x-v.x),b.height);c.fillRect(right,b.y,Math.max(0,v.x+v.width-right),b.height);c.restore()}
  drawDebug(c){if(!this.active())return;c.save();c.lineWidth=4;c.font='32px monospace';c.textAlign='center';for(const p of this.cfg.switches){c.strokeStyle='#ffe585';c.strokeRect(p.trigger.x,p.trigger.y,p.trigger.width,p.trigger.height);c.fillStyle='#ffe585';c.fillText(p.id,p.stand.x,p.trigger.y-10)}for(const g of this.cfg.gates){const b=g.worldBounds;c.strokeStyle=(g.group===1?this.saved.room1Open:this.saved.crossGates[g.id.endsWith('left')?'left':'right'])?'#8d969a':'#ff7777';c.strokeRect(b.x,b.y,b.width,b.height)}const r=this.roomBounds();c.strokeStyle='#76cfff';c.strokeRect(r.x,r.y,r.width,r.height);c.restore()}
  snapshot(){return {...structuredClone(this.saved),independent:this.independent(),waiting:this.assigned?.plate||null,motion:this.motion?.moves.map(m=>({id:m.id,target:m.target,remaining:m.route?.slice(m.index)}))||null,npc:this.npc?{id:this.npc.id,target:this.npc.target,nextTarget:this.npc.nextTarget||null,arrived:!!this.npc.arrived}:null,memoryStage:this.memoryStage||null,darkBlend:this.darkBlend||0,flash:this.memoryFlash||null,hintElapsed:this.hintElapsed??null,plateDepression:Object.fromEntries(this.cfg.switches.map(p=>[p.id,this.depression(p.id)])),fall:this.fall?{stage:this.fall.stage,black:this.fall.black,elapsed:this.fall.elapsed,returned:!!this.fall.returned}:null}}
 };
