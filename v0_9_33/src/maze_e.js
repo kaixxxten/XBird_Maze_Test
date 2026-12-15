@@ -157,19 +157,30 @@ window.XBMazeE=class {
    });
  }
  exit(){
-  if(!this.done('gate3')||this.done('escapeScene'))return false;
+  if(!this.done('gate3')||this.store.value.completed.E)return false;
   if(!this.ready()){this.companions.blockExit(true);return true}
   const s=this.state(),lines=this.map().exitDialogue;
   this.lock('e-escape-dialogue');
   this.camera.record('E-escape-start',{sushi:!!this.store.value.worldProgress.openedChests['E:sushi']});
-  this.talk(lines.slice(0,6),()=>{this.companions.bubbles.delete('bird');this.runExit(lines[6])},{
+  const shared=this.store.value.completed.G&&!this.done('escapeScene');
+  this.talk(lines.slice(0,shared?6:5),()=>{
+   this.companions.bubbles.delete('bird');
+   if(shared)this.runExit(lines[6],()=>{this.completeExit();this.returnToHall()});
+   else{this.completeExit();this.returnToHall()}
+  },{
    onLine:index=>{if(index===4)this.companions.say('bird','？','reaction',Infinity);else this.companions.bubbles.delete('bird')}
   });
   return true;
  }
- runExit(cry){
+ finishSharedG(done){
+  if(!this.done('sharedPending')||this.done('escapeScene')){done();return}
+  const lines=window.XB_DATA.regions.E.exitDialogue;
+  this.talk([lines[5]],()=>this.runExit(lines[6],done));
+ }
+ runExit(cry,done){
   const E=window.XBEngine,m=this.map(),s=this.state(),c=this.camera,pair=['ex','bird'].map(id=>[s.leader,s.follower].find(p=>p.id===id));
-  const ready=[{x:225,y:1320},{x:330,y:1395}],top=[{x:45,y:1350},{x:135,y:1380}];
+  const north=m.id==='G';
+  const ready=north?[{x:375,y:165},{x:450,y:240}]:[{x:225,y:1320},{x:330,y:1395}],top=north?[{x:375,y:45},{x:450,y:105}]:[{x:45,y:1350},{x:135,y:1380}];
   const plan=(actor,target)=>{
    const path=E.worldRoute(m,actor,[target],s.gateOpen,[actor.id],{allowLinks:false});
    return path.length?[{x:actor.x,y:actor.y},...path.map(p=>p.world)]:null;
@@ -192,7 +203,7 @@ window.XBMazeE=class {
    pair.forEach((p,i)=>{const q=position(paths[i],t),dx=q.x-p.x,dy=q.y-p.y;if(dx||dy)p.dir=Math.abs(dx)>Math.abs(dy)?(dx>0?2:1):(dy>0?0:3);Object.assign(p,q);E.animate(p,dt*1.8,!!(dx||dy),window.XB_DATA.characters)});
    c.center={x:(pair[0].x+pair[1].x)/2,y:(pair[0].y+pair[1].y)/2};
   };
-  pair.forEach(p=>{delete p.pose;delete p.poseTimeMs;p.dir=1});
+  pair.forEach(p=>{delete p.pose;delete p.poseTimeMs;p.dir=north?3:1});
   this.talk([cry],()=>{s.phase='e-escape-run'});
   c.play('E-escape-run',[
    c.hold(.55,{label:'E-escape-pair',onUpdate:(t,elapsed)=>move(align,t,elapsed)}),
@@ -204,8 +215,9 @@ window.XBMazeE=class {
    }})
   ],()=>{
    if(s.phase==='dialogue')this.finishDialogue();
-   this.companions.bubbles.clear();this.mark('escapeScene');this.completeExit();
-   this.returnToHall();
+   this.companions.bubbles.clear();delete this.flags['E:sharedPending'];this.mark('escapeScene');
+   if(north)document.getElementById('fade').classList.remove('active');
+   done();
   });
  }
  actorSink(actor){

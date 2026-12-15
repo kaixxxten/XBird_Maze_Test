@@ -8,7 +8,7 @@ window.XBCooperationC=class {
  roomBounds(){return this.cfg.rooms.find(r=>r.id===this.saved.room).bounds}
  visiblePoint(p){return this.E.contains(this.roomBounds(),p.x,p.y)}
  visibleLamp(p){return p.room===this.saved.room}
- drawLamps(c){if(!this.active())return;for(const part of this.cfg.lampRegions)if(part.room===this.saved.room)this.renderer.worldImage(c,this.renderer.images['scenery-C-lamps'],part.bounds)}
+ drawLamps(c){if(!this.active())return;for(const part of this.cfg.lampRegions)if(part.room===this.saved.room||(part.room===3&&this.saved.room===2&&(this.saved.room2Open||this.roomGate?.group===2)))this.renderer.worldImage(c,this.renderer.images['scenery-C-lamps'],part.bounds)}
  allowsAmbientSegment(a,b){return !this.active()||(this.visiblePoint(a)&&this.visiblePoint(b))}
  independent(){return this.active()&&!!(this.assigned||this.splitActive||this.motion||this.fall||this.memoryActive)}
  suspendsCompanions(){return this.active()&&(this.memoryActive||this.saved.room<=2||this.splitActive||this.assigned||this.motion||this.sequence||this.fall||this.roomGate||this.state().phase.startsWith('c-')||this.saved.room===4&&!this.saved.solved&&this.occupants().length>0)}
@@ -221,18 +221,10 @@ window.XBCooperationC=class {
   const light=this.saved.room===2?(this.saved.room2Open?1:opening):0;
   const height=Math.max(0,b.y-v.y);
   if(!light||!height){c.fillRect(v.x,v.y,v.width,height);return}
-  const door=this.cfg.roomTransitions.find(link=>link.from===2&&link.to===3);
-  const strip=Math.min(height,105),top=b.y-strip,right=v.x+v.width;
-  c.fillRect(v.x,v.y,v.width,height-strip);
-  let left=v.x;
-  for(const lane of door.lanes){
-   const start=Math.max(left,lane.minX),end=Math.min(right,lane.maxX);
-   if(end<=start)continue;
-   c.fillRect(left,top,start-left,strip);
-   c.save();c.globalAlpha*=1-light;c.fillRect(start,top,end-start,strip);c.restore();
-   left=end;
-  }
-  c.fillRect(left,top,right-left,strip);
+  const room=this.cfg.rooms.find(r=>r.id===3).bounds;
+  const top=Math.max(v.y,Math.min(b.y,room.y));
+  c.fillRect(v.x,v.y,v.width,top-v.y);
+  c.save();c.globalAlpha*=1-light;c.fillRect(v.x,top,v.width,b.y-top);c.restore();
  }
  drawRoomMask(c){if(!this.active())return;const b=this.roomBounds(),r=this.renderer,scale=r.viewScale||1,v={x:r.camera.x,y:r.camera.y,width:r.canvas.width/scale,height:r.canvas.height/scale},right=b.x+b.width,bottom=b.y+b.height;c.save();c.fillStyle='#000000';this.drawNorthMask(c,v,b);c.fillRect(v.x,Math.max(v.y,bottom),v.width,Math.max(0,v.y+v.height-bottom));c.fillRect(v.x,b.y,Math.max(0,b.x-v.x),b.height);c.fillRect(right,b.y,Math.max(0,v.x+v.width-right),b.height);c.restore()}
  drawDebug(c){if(!this.active())return;c.save();c.lineWidth=4;c.font='32px monospace';c.textAlign='center';for(const p of this.cfg.switches){c.strokeStyle='#ffe585';c.strokeRect(p.trigger.x,p.trigger.y,p.trigger.width,p.trigger.height);c.fillStyle='#ffe585';c.fillText(p.id,p.stand.x,p.trigger.y-10)}for(const g of this.cfg.gates){const b=g.worldBounds;c.strokeStyle=(g.group===1?this.saved.room1Open:this.saved.crossGates[g.id.endsWith('left')?'left':'right'])?'#8d969a':'#ff7777';c.strokeRect(b.x,b.y,b.width,b.height)}const r=this.roomBounds();c.strokeStyle='#76cfff';c.strokeRect(r.x,r.y,r.width,r.height);c.restore()}

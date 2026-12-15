@@ -361,7 +361,7 @@ function createXBEngine(){
    const s=this.config.rendering.integerPixels?Math.max(1,Math.round(base)):base;
    const pose=this.poseSprite(p);return {scale:s*zoom,requestedScale:requested,width:Math.round((pose?.frameWidth??C.frameWidth)*s)*zoom,height:Math.round((pose?.frameHeight??C.frameHeight)*s)*zoom,foot:Math.round((pose?.footOffset??C.footOffset)*s)*zoom};
   }
-  normalFollowDistance(map=this.map){const factor=window.XB_DATA.events.partySpacing.followDistanceFactor??1;return Math.max(partyGap(map,{id:'bird'},{id:'ex'})*1.4,this.followDistance(map)*factor)}
+  normalFollowDistance(map=this.map){const factor=window.XB_DATA.events.partySpacing.followDistanceFactor??1;return 1.125*Math.max(partyGap(map,{id:'bird'},{id:'ex'})*1.4,this.followDistance(map)*factor)}
   followDistance(map=this.map){
    const hub=window.XB_DATA.regions.HUB,base=Math.round(this.config.followDistance*(hub.movement.unitScale||1)/hub.tileSize)*hub.tileSize;
    if(map.id==='HUB')return base;

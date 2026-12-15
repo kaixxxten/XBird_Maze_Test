@@ -310,11 +310,13 @@
   function clearGame(){
     if(!partyReady()){companions.blockExit(true);return false}
     if(m.id==='E'&&mazeE.exit())return;
-    if(persistent.value.completed[m.id]){record('exit-revisit',{region:m.id});showClear();return}
+    const finish=m.id==='G'?()=>mazeE.finishSharedG(showClear):showClear;
+    if(persistent.value.completed[m.id]){record('exit-revisit',{region:m.id});finish();return}
     if(dungeon?.clear())return;
     sound.play('clear');
+    if(m.id==='G'&&persistent.value.completed.E&&!mazeE.done('escapeScene'))mazeE.flags['E:sharedPending']=true;
     persistent.complete(m.id,maskOn);
-    progress[m.id].completed=true;talk(D.dialogue.clear,()=>{record('clear',{region:m.id});showClear()})
+    progress[m.id].completed=true;talk(D.dialogue.clear,()=>{record('clear',{region:m.id});finish()})
   }
   function showClear(){
     state.phase='clear';show(card('<p class="label">REGION '+m.id+' COMPLETE</p><h2>迷宮 '+m.id+'、突破。</h2><p>出口にたどり着いた！'+(persistent.snapshot().allFormalCleared?'':'<br>大広間へ戻って、別の通路も探してみよう。')+'</p><div class="options"><button id="returnHall">大広間へ戻る</button><button id="continueExplore">探索を続ける</button></div>'),'clear');$('returnHall').onclick=()=>{if(backToHall()===false){close();state.phase='explore';state.exitConsumed=false;if(cooperation.active())cooperation.exitConsumed=false}};$('continueExplore').onclick=()=>{close();state.phase='explore'};
@@ -522,6 +524,7 @@
   }
   function facing(point){const p=state.leader,dx=point.x-p.x,dy=point.y-p.y,n=Math.hypot(dx,dy),v=[[0,1],[-1,0],[1,0],[0,-1]][p.dir];return n>1e-6&&(dx*v[0]+dy*v[1])/n>=D.events.interactionPrompts.facingCosine}
   function reachablePoint(points,radius){return points.map(point=>({point,distance:Math.hypot(point.x-state.leader.x,point.y-state.leader.y)})).filter(p=>p.distance<=radius&&['bird','ex'].every(id=>E.segmentAllowed(m,state.leader,p.point,id,state.gateOpen))).sort((a,b)=>a.distance-b.distance)[0]||null}
+  let talkPartner=null,talkMap=null;
   function interactionTarget(presentation=true){
     if(camera.active||state.phase!=='explore'||(companions.isHeld()&&!cooperation?.active())||(!presentation&&state.step))return null;
     const out=[],partner=state.follower,range=Math.min(E.interactionDistance(m,D.progressDialogue.interactionDistanceWorld),renderer.followDistance(m)*D.events.interactionPrompts.partnerFollowFraction),distance=Math.hypot(state.leader.x-partner.x,state.leader.y-partner.y),partnerNear=distance<=range&&facing(partner)&&['bird','ex'].every(id=>E.segmentAllowed(m,state.leader,partner,id,state.gateOpen));
@@ -544,8 +547,13 @@
       const near=reachablePoint(chest.interactionPoints,chest.interactionDistance),b=chest.bounds;
       if(near)out.push({id:'chest:'+treasures.key(chest),type:'chest',kind:'object',priority:50,distance:near.distance,anchor:{x:b.x+b.width+6,y:b.y+b.height+6},chest});
     }
+    const gap=renderer.normalFollowDistance(m);
+    const ordinaryRange=gap*(talkPartner===partner&&talkMap===m?1.5:1.25);
+    const ordinaryNear=!companions.detached&&!dungeon.solo()&&distance<=ordinaryRange&&
+      ['bird','ex'].every(id=>E.segmentAllowed(m,state.leader,partner,id,state.gateOpen));
+    talkPartner=ordinaryNear?partner:null;talkMap=m;
     const event=m.id==='HUB'?persistent.unreadDialogue():null,posed=event&&hallProgress?.ready&&hallProgress.id===event.id&&distance<=hallProgress.gap+1e-5&&['bird','ex'].every(id=>E.segmentAllowed(m,state.leader,partner,id,state.gateOpen));
-    if(!companions.detached&&!dungeon.solo()&&(partnerNear||posed)){out.push({id:event?'partner-event:'+event.id:'partner-talk',type:'partner',kind:event?'important':'dialogue',priority:event?100:10,distance,actorId:event?'ex':partner.id,event})}
+    if(!companions.detached&&!dungeon.solo()&&(event?(partnerNear||posed):ordinaryNear)){out.push({id:event?'partner-event:'+event.id:'partner-talk',type:'partner',kind:event?'important':'dialogue',priority:event?100:10,distance,actorId:event?'ex':partner.id,event})}
     return out.sort((a,b)=>b.priority-a.priority||a.distance-b.distance||a.id.localeCompare(b.id))[0]||null;
   }
   function canInteract(presentation=false){return !!interactionTarget(presentation)}
@@ -563,7 +571,36 @@
     companions.wakeSleep();companions.endApproach();companions.conversation=null;companions.bubbles.clear();companions.facePair();talk(target.event?.lines||D.progressDialogue.ordinary,()=>{if(target.event){persistent.readDialogue(target.event.id);if(hallProgress)hallProgress.read=true}state.phase='explore';companions.activity();});return true;
   }
   const keyMap={ArrowUp:'up',w:'up',ArrowDown:'down',s:'down',ArrowLeft:'left',a:'left',ArrowRight:'right',d:'right'};
+  function menuKey(e){
+    const panel=document.querySelector('dialog[open]')||(overlay.classList.contains('open')?overlay:null);
+    if(!panel||e.isComposing||e.altKey||e.metaKey||e.ctrlKey)return false;
+    if(/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))return false;
+    if(state.phase==='c-memory-confirm')return false;
+    const confirm=e.key==='Enter'||e.key===' ';
+    if(!confirm&&!e.key.startsWith('Arrow'))return false;
+    const buttons=Array.from(panel.querySelectorAll('button:not(:disabled),summary,a[href]')).filter(b=>b.getClientRects().length);
+    const current=buttons.includes(document.activeElement)?document.activeElement:buttons[0];
+    e.preventDefault();
+    if(!current||e.repeat)return true;
+    if(confirm){current.click();return true}
+    const vertical=e.key==='ArrowUp'||e.key==='ArrowDown',sign=['ArrowLeft','ArrowUp'].includes(e.key)?-1:1;
+    const origin=current.getBoundingClientRect();
+    let nearest=null,best=Infinity;
+    for(const button of buttons){
+      const r=button.getBoundingClientRect(),dx=r.left+r.width/2-origin.left-origin.width/2,dy=r.top+r.height/2-origin.top-origin.height/2;
+      const forward=(vertical?dy:dx)*sign,cross=Math.abs(vertical?dx:dy);
+      if(forward<=1||(!vertical&&cross>Math.max(r.height,origin.height)/2))continue;
+      const score=forward+2*cross;if(score<best){best=score;nearest=button}
+    }
+    (nearest||current).focus();return true;
+  }
   addEventListener('keydown',e=>{
+    if(e.defaultPrevented)return;
+    if(menuKey(e))return;
+    if((e.key==='Enter'||e.key===' ')&&e.target.closest?.('button,summary,a[href]')&&!overlay.contains(e.target)){
+      if(e.repeat)e.preventDefault();
+      return;
+    }
     if(records.open)return;
     if(ending.roll||state.phase==='final-film'||state.phase==='final-confirm')return;
     if(state?.phase==='g-code'){if(e.key==='Escape')$('gCancel')?.click();return}
@@ -574,7 +611,7 @@
     if(e.key.toLowerCase()==='e'&&!e.repeat){e.preventDefault();action();return}
     const direction=keyMap[e.key]||keyMap[e.key.toLowerCase()];
     if(direction){e.preventDefault();if(direction==='up'&&!e.repeat&&ending.requestNorth())return;companions.activity(true);if(!keys.includes(direction))keys.push(direction);return}
-    if((e.key===' ')&&!e.repeat){e.preventDefault();if(infoReturn){($('closeInfo')||$('closeFeatures'))?.click();return}if(['choice','quiz'].includes(state.phase)){overlay.querySelector('button:focus:not(:disabled)')?.click()}else action()}
+    if((e.key===' '||e.key==='Enter')&&!e.repeat){e.preventDefault();if(infoReturn){($('closeInfo')||$('closeFeatures'))?.click();return}if(['choice','quiz'].includes(state.phase)){overlay.querySelector('button:focus:not(:disabled)')?.click()}else action()}
     if(!e.repeat&&['1','2','3'].includes(e.key)){
       const index=Number(e.key)-1;if(state.phase==='choice')overlay.querySelectorAll('.options button')[index]?.click();
       if(state.phase==='quiz'&&!state.quizAutoAnswer)overlay.querySelectorAll('[data-answer]')[index]?.click();
@@ -637,7 +674,7 @@
     if(state.phase!=='info')infoReturn=state.phase;state.phase='info';
     show(card('<p class="label">'+(credits?'CREDITS':'HOW TO PLAY')+'</p><div class="info-text">'+(credits?
       creditsContent():
-      '<p>'+(XBOnline.limited?'このテスト版では、大広間と迷宮 A・B・C を探索できます。':'大広間から迷宮 A・B・C・D に入れます。<br>A・B・C・D をクリアすると E～H が開放されます。F・H は工事中の通路です。')+'</p><p>パソコン：方向キー / WASD で移動<br>スマートフォン：画面下の方向ボタン<br>会話 Space / 次へ / 決定<br>選択：ボタンを押す / 1・2・3</p><p>大広間と迷宮の物語選択前は、左下の名前欄で先頭を交代できます。物語で先頭を選んだ後は固定されます。'+(XBOnline.limited?'':'迷宮 G ではふたりとも手動回答です。たい焼きに近づいたら会話で捕まえよう。ほかの迷宮では')+'エクスは自動回答、バードは手動回答です。</p><p>バードが先頭で待っていると、エクスが自由に行動することがあります。近づいて Space / 決定で呼び戻してください。離隊中は場面の移動と先頭交代ができません。<br>実績は画面下の「実績」、探索状況は右上で確認できます。実績と探索記録は同じブラウザーに保存されます。</p><p class="small">迷宮の脱出条件を満たして出口へ進んでください。'+(XBOnline.limited?'':'F・H は来た道を引き返すと大広間へ戻れます。')+'</p>')+'</div><button class="next" id="closeInfo">閉じる ▸</button>'),'info');
+      '<p>'+(XBOnline.limited?'このテスト版では、大広間と迷宮 A・B・C を探索できます。':'大広間から迷宮 A・B・C・D に入れます。<br>A・B・C・D をクリアすると E～H が開放されます。F・H は工事中の通路です。')+'</p><p>パソコン：方向キー / WASD で移動<br>スマートフォン：画面下の方向ボタン<br>会話・決定：Enter / Space<br>選択：方向キー（クイズは 1・2・3 も可）</p><p>大広間と迷宮の物語選択前は、左下の名前欄で先頭を交代できます。物語で先頭を選んだ後は固定されます。'+(XBOnline.limited?'':'迷宮 G ではふたりとも手動回答です。たい焼きに近づいたら会話で捕まえよう。ほかの迷宮では')+'エクスは自動回答、バードは手動回答です。</p><p>バードが先頭で待っていると、エクスが自由に行動することがあります。近づいて Space / 決定で呼び戻してください。離隊中は場面の移動と先頭交代ができません。<br>実績は画面下の「実績」、探索状況は右上で確認できます。実績と探索記録は同じブラウザーに保存されます。</p><p class="small">迷宮の脱出条件を満たして出口へ進んでください。'+(XBOnline.limited?'':'F・H は来た道を引き返すと大広間へ戻れます。')+'</p>')+'</div><button class="next" id="closeInfo">閉じる ▸</button>'),'info');
     $('closeInfo').onclick=()=>{const back=infoReturn&&infoReturn!=='info'?infoReturn:'explore';infoReturn=null;state.phase=back;close();$('game').focus({preventScroll:true});if(back==='title')titleScreen();if(back==='clear')showClear()};
   }
   $('help').onclick=()=>info();$('credits').onclick=()=>info(true);
