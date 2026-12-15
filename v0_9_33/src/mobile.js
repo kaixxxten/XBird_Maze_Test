@@ -12,7 +12,12 @@ window.XBMobileUI=(()=>{
   document.getElementById('fullscreenToggle').setAttribute('aria-pressed',String(on));
   dispatchEvent(new Event('resize'));
  }
- function startFullscreen(){if(appleTouch)pseudo(true)}
+ function startFullscreen(fromRecord=false){
+  if(appleTouch){if(!fromRecord)pseudo(true);return}
+  if(/Android/i.test(navigator.userAgent)&&!document.fullscreenElement){
+   try{document.documentElement.requestFullscreen?.().catch(()=>{})}catch{}
+  }
+ }
  function directionAt(e){const b=dpad.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)return null;const hit=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-dir]');if(hit)return hit.dataset.dir;const x=e.clientX-b.left-b.width/2,y=e.clientY-b.top-b.height/2;return Math.abs(x)>Math.abs(y)?x>0?'right':'left':y>0?'down':'up'}
  function install(direction,activity){setDirection=direction;dpad=document.querySelector('.dpad');
   const apply=e=>{const dir=directionAt(e);setDirection(dir);document.querySelectorAll('[data-dir]').forEach(b=>b.classList.toggle('active',b.dataset.dir===dir))};
@@ -34,6 +39,9 @@ window.XBMobileUI=(()=>{
     shell.addEventListener(event,e=>{if(!editable(e.target))e.preventDefault()});
    }
    const playSurface=document.getElementById('game');
+   for(const target of [playSurface,dpad]){
+    target.addEventListener('touchstart',e=>{if(e.cancelable)e.preventDefault()},{passive:false});
+   }
    for(const target of [playSurface,dpad,document.getElementById('touchAction')]){
     for(const event of ['gesturestart','gesturechange','dblclick']){
      target.addEventListener(event,e=>e.preventDefault(),{passive:false});

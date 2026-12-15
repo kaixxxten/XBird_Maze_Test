@@ -259,3 +259,8 @@ body.touch-device .shell{max-height:var(--visual-height,100dvh)}
 
 body.touch-device .shell button{touch-action:manipulation}
 body.touch-device .touch-controls button{touch-action:none}
+
+@media(orientation:portrait){
+ body.touch-device[data-region] .shell>header{position:relative;z-index:2;flex:0 0 auto;height:auto;min-width:0;flex-wrap:wrap}
+ body.touch-device[data-region] .shell>.game-frame{min-height:0;max-height:100%;flex-shrink:1}
+}

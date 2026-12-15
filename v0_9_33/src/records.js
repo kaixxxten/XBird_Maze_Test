@@ -104,6 +104,7 @@ window.XBRecords=class XBRecords {
    }else{
     const {entry}=this.read(i);
     if(!entry)throw Error('Empty slot');
+    window.XBMobileUI?.startFullscreen(true);
     await this.restore(entry.game);
     this.busy=false;this.close();return;
    }

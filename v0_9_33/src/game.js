@@ -111,7 +111,7 @@
     const previous=m.id;m=D.regions.HUB;T=m.tileSize;renderer.setRegion(m);
     if(previous!=='HUB'&&(title||!resumeC&&!resumeD))releaseRegion(previous);
     state={region:'HUB',phase:title?'title':'explore',leader:person(selectedLeader,m.spawn),follower:person(selectedLeader==='ex'?'bird':'ex',m.followerSpawn),trail:[E.center(m.spawn),E.center(m.followerSpawn)],step:null,chosen:null,gateOpen:false,autoPath:[],maskOn};
-    mazeG.onEnter('HUB');resetTrail();$('fade').classList.remove('active');updateHUD();record('reset',{title});
+    cooperation?.onNewRun();mazeG.onEnter('HUB');resetTrail();$('fade').classList.remove('active');updateHUD();record('reset',{title});
     close();if(!title&&resumeC){enterRegion('C',null,null,{resume:true});return}if(!title&&resumeD){enterRegion('D',null,null,{resume:true});return}if(title)titleScreen();else{toast('方向キー / WASD で移動');$('game').focus({preventScroll:true})}
   }
   function updateHUD(){
@@ -146,7 +146,7 @@
     state.phase='transition';close();$('fade').classList.add('active');record('travel',{from:m.id,to:id});
     // Start the same deduplicated request during the fade. enterRegion owns retry UI.
     if(!loadedRegions.has(id))prepareRegion(id).catch(()=>{});
-    const travelSession=session;later(async()=>{await enterRegion(id,arrival,followerArrival);if(session!==travelSession)return;requestAnimationFrame(()=>requestAnimationFrame(()=>$('fade').classList.remove('active')))},450);return true;
+    const travelSession=session;later(async()=>{const moved=await enterRegion(id,arrival,followerArrival);if(session!==travelSession)return;if(moved===false&&['loading','transition'].includes(state.phase)){state.phase='explore';clearInput();updateHUD()}requestAnimationFrame(()=>requestAnimationFrame(()=>$('fade').classList.remove('active')))},450);return true;
   }
   function backToHall(center=false){
     const p=D.regions.HUB.portals.find(p=>p.id===m.id);
@@ -689,7 +689,11 @@
     return saved;
   }
   function restoreController(controller,saved){
-    for(const key of Object.keys(controllerSnapshot(controller)))delete controller[key];
+    for(const key of Object.keys(controller)){
+      if(Object.hasOwn(saved,key)||controllerReferences.has(key)||typeof controller[key]==='function')continue;
+      try{structuredClone(controller[key])}catch{continue}
+      delete controller[key];
+    }
     Object.assign(controller,structuredClone(saved));
   }
   function saveable(){
@@ -757,9 +761,15 @@
       m=target;T=m.tileSize;
       const legacyLayout=g.layout&&Number(g.version.split('.').at(-1))<35;
       const oldMap=legacyLayout?{...m,collision:g.layout.collision,rows:g.layout.rows}:null;
-      if(g.layout){
+      const sameLayout=g.layout&&!legacyLayout&&m.rows?.length===g.layout.rows.length&&
+       m.rows.every((row,i)=>row===g.layout.rows[i])&&JSON.stringify(m.collision)===JSON.stringify(g.layout.collision);
+      if(g.layout&&!sameLayout){
        const authored=m.collision;
        m.collision=structuredClone(g.layout.collision);m.rows=g.layout.rows.slice();E.releaseNavigation(m);
+       if(id==='A'){
+        const edge=m.collision.walkable?.find(r=>r.id==='chest-corridor'&&r.x===300&&r.y===920&&r.width===1485&&r.height===265);
+        if(edge){edge.y=900;edge.height=300;m.rows=null}
+       }
        if(legacyLayout&&m.collision.type!=='grid'){
         const fixtures=(authored.blocked||[]).filter(b=>b.fixture||b.id==='sushi-base');
         const ids=new Set(fixtures.map(b=>b.id));
@@ -780,6 +790,11 @@
         if(id==='C'){Object.assign(cooperation,structuredClone(g.coop));cooperation.updateBlocks();cooperation.resumeCrossGates();cooperation.resetRoomTracking()}
         if(id==='D')dungeon.updateBlocks();
       }
+      if(id==='HUB'){
+        cooperation.saved.location='HUB';
+        companions.setHeld(false);
+      }
+      if(id==='C')cooperation.recoverSplitBoundary();
       mazeG.onEnter(id);
       if(id==='G'&&g.fish)mazeG.fish=structuredClone(g.fish);
       if(id==='E'){mazeE.enter();Object.assign(mazeE.latches,g.warpLatch)}
@@ -818,13 +833,13 @@
     prepareOpen:()=>{if(state.phase==='explore'&&state.step?.followOnly)cancelContactStep(true)},
     available:()=>state.phase==='title'||state.phase==='explore'&&!camera.active&&!ending.roll&&!state.step&&!state.autoEvent&&!state.gateOpening&&!state.pendingGateOpening,canSave:saveable,capture:captureRecord,restore:restoreRecord});
   const autoKey=persistent.key+'.auto.v1';
-  let lastAutoAt=-Infinity,autoPending=false;
+  let lastAutoAt=-Infinity,autoPending=false,autoWrites=0;
   function saveAuto(force=false){
     if(autoPending||records.open&&!force||!saveable())return;
     try{
       const game=captureRecord(),raw=XBRecords.stringify({schema:2,namespace:persistent.key,at:Date.now(),game,checksum:XBRecords.checksum(game)});
       records.decode(raw);
-      localStorage.setItem(autoKey,raw);
+      localStorage.setItem(autoKey,raw);autoWrites++;
       lastAutoAt=activePlaySeconds;
       if(persistent.autoSaveError){persistent.autoSaveError=null;$('saveWarning').hidden=persistent.storageAvailable}
 
@@ -842,7 +857,7 @@
     try{await restoreRecord(entry.game);return true}catch{toast('自動記録を読み込めません。記録メニューからロードしてください。');return false}
     finally{autoPending=false}
   }
-  persistent.subscribe(()=>{queueMicrotask(()=>saveAuto())});
+  persistent.subscribe(()=>{const generation=autoWrites;queueMicrotask(()=>{if(autoWrites===generation)saveAuto()})});
   addEventListener('pagehide',()=>saveAuto());
 
   XBOnline.api={

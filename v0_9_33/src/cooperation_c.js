@@ -18,13 +18,22 @@ window.XBCooperationC=class {
  face(id,target){const p=this.actor(id),dx=target.x-p.x,dy=target.y-p.y;p.dir=Math.abs(dx)>Math.abs(dy)?(dx>0?2:1):(dy>0?0:3)}
  save(capture=true){if(capture&&this.active()&&this.state().phase==='explore'&&!this.motion&&!this.fall&&!this.roomGate){this.saved.checkpoint={leader:this.state().leader.id,actors:[this.state().leader,this.state().follower].map(({id,x,y,dir})=>({id,x,y,dir}))}}this.store.commit()}
  onLeave(){if(this.active()){this.save();this.saved.location='HUB';this.save(false)}this.companions.setHeld(false)}
- onNewRun(){this.motion=this.assigned=this.npc=this.sequence=this.roomGate=this.fall=null;this.splitActive=false;this.meetingStarted=false;this.hintElapsed=null;this.pendingArrival=null;this.waitAt=null;this.plateVisual.clear();this.pressed.clear();this.resetUpgradeRuntime();this.resetRoomTracking();if(this.data.regions.C)this.data.regions.C.dynamicBlocks=[]}
+ onNewRun(){this.motion=this.assigned=this.npc=this.sequence=this.roomGate=this.fall=null;this.splitActive=false;this.meetingStarted=false;this.reunionRetryAt=0;this.hintElapsed=null;this.pendingArrival=null;this.waitAt=null;this.plateVisual.clear();this.pressed.clear();this.resetUpgradeRuntime();this.resetRoomTracking();if(this.data.regions.C)this.data.regions.C.dynamicBlocks=[]}
  updateBlocks(){if(!this.active())return;const d=this.saved,blocks=this.cfg.gates.filter(g=>g.group===1?!d.room1Open:!d.crossGates[g.id.endsWith('left')?'left':'right']).map(g=>g.worldBounds);if(!d.hintSceneDone||this.memoryEntranceSealed())blocks.push(this.cfg.room4Prerequisite);this.map().dynamicBlocks=blocks}
 
+ recoverSplitBoundary(){
+  const d=this.saved;if(!this.active()||!d.splitPlanDone||d.reunionDone||d.room2Open)return;
+  for(const link of this.cfg.crossLinks){
+   const actor=this.actor(link.actor);if(this.roomAt(actor)<3)continue;
+   const stand=this.cfg.switches.find(p=>p.id===link.plate).stand;
+   if(this.E.allowed(this.map(),stand.x,stand.y,actor.id,false))Object.assign(actor,stand,{moving:false});
+  }
+  d.room=this.roomAt(this.state().leader);this.resetRoomTracking();
+ }
  onEnter(id,{resume=false}={}){
   this.onNewRun();if(id!=='C')return;const d=this.saved,s=this.state();this.companions.sceneReset();d.location='C';s.chosen=null;this.updateBlocks();
   if(resume&&d.checkpoint){for(const p of d.checkpoint.actors||[]){const actor=this.actor(p.id);if(actor&&this.E.allowed(this.map(),p.x,p.y,p.id,s.gateOpen))Object.assign(actor,p,{moving:false})}this.leader(d.checkpoint.leader,'C-resume')}
-  if(d.solved){this.npc=this.assigned=null;this.splitActive=false;this.companions.setHeld(false)}d.room=this.roomAt(s.leader);this.resetRoomTracking();this.exitConsumed=false;this.renderer.cameraSnap=true;this.resumeCrossGates();
+  if(d.solved){this.npc=this.assigned=null;this.splitActive=false;this.companions.setHeld(false)}d.room=this.roomAt(s.leader);this.resetRoomTracking();this.exitConsumed=false;this.renderer.cameraSnap=true;this.resumeCrossGates();this.recoverSplitBoundary();
   if(d.pendingFall||d.thirdFallPendingLeader&&!d.thirdFallSceneDone){this.respawnThird();this.finishFall();return}
   if(d.firstWrongDone&&!d.realizationDone){this.respawnThird();this.dialogue('realization',()=>{d.realizationDone=true;this.normal()});return}
   if(!d.introDone){this.dialogue('intro',()=>{d.introDone=true;this.normal()});return}
@@ -35,7 +44,7 @@ window.XBCooperationC=class {
   this.normal();
  }
  normal(){this.state().phase='explore';this.clearInput();this.stop();if(this.saved.solved&&!this.memoryActive){const s=this.state(),route=this.E.worldRoute(this.map(),s.follower,[s.leader],s.gateOpen,[s.follower.id],{preferShortRoutes:true,allowLinks:false});this.resetTrail(route.length?route.map(p=>p.world):null)}else this.resetTrail();this.save()}
- partyRejoining(){if(!this.active()||!this.saved.solved)return false;if(this.independent()||this.npc||this.companions.blocksParty())return true;const s=this.state(),gap=this.renderer.normalFollowDistance(this.map())+this.map().tileSize;return Math.hypot(s.leader.x-s.follower.x,s.leader.y-s.follower.y)>gap||!this.E.segmentAllowed(this.map(),s.follower,s.leader,s.follower.id,s.gateOpen)}
+ partyRejoining(){if(!this.active())return false;if(this.independent()||this.roomGate||this.sequence?.key==='reunion')return true;if(!this.saved.solved)return false;if(this.independent()||this.npc||this.companions.blocksParty())return true;const s=this.state(),gap=this.renderer.normalFollowDistance(this.map())+this.map().tileSize;return Math.hypot(s.leader.x-s.follower.x,s.leader.y-s.follower.y)>gap||!this.E.segmentAllowed(this.map(),s.follower,s.leader,s.follower.id,s.gateOpen)}
  dialogue(key,done){this.state().step=null;this.state().phase='c-dialogue';this.clearInput();this.companions.clearIdle();this.companions.bubbles.clear();this.stop();this.talk(this.lines[key],()=>{done?.();this.save()})}
  scriptBubbles(key,done=null,onLine=null){this.companions.bubbles.clear();this.sequence={key,index:0,next:this.clock,done,onLine};this.tickSequence()}
  tickSequence(){const q=this.sequence;if(!q)return;if(this.state().phase!=='explore'){q.next=Math.max(q.next,this.clock+.3);return}if(this.clock<q.next)return;const lines=this.lines[q.key];if(q.index>=lines.length){this.sequence=null;q.done?.();return}const [name,text]=lines[q.index++],id=name==='バード'?'bird':'ex';this.companions.say(id,text,'c-script',this.cfg.scriptBubbleSeconds);q.next=this.clock+this.cfg.scriptBubbleSeconds+(this.cfg.splitWander?.replyGapSeconds??.3);q.onLine?.(id,q.index);this.record('C-short-line',{group:q.key,id,text})}
@@ -45,7 +54,10 @@ window.XBCooperationC=class {
   if(!move.route){if(this.clock<(move.retryAt||0))return false;const route=this.E.worldRoute(m,p,[move.target],s.gateOpen,[p.id],{preferShortRoutes:true,allowLinks:false,...(avoid?{avoidActors:[other]}:{})});if(!route.length){move.retryAt=this.clock+.5;return false}move.route=route;move.index=0;move.blockedFor=0;this.record('C-route',{actor:move.id,target:move.target,points:move.route.length,room:this.saved.room})}
   let left=dt,guard=0;const speed=m.tileSize/m.movement.stepSeconds;
   while(left>1e-8&&guard++<100){const to=move.route[move.index]?.world;if(!to)return true;const dx=to.x-p.x,dy=to.y-p.y,dist=Math.hypot(dx,dy);if(dist<1e-6){move.index++;continue}const used=Math.min(left,dist/speed),ratio=used*speed/dist,next={x:p.x+dx*ratio,y:p.y+dy*ratio};
-   if(!this.E.segmentAllowed(m,p,next,p.id,s.gateOpen))throw Error('C scripted movement crossed blocked floor');
+   if(!this.E.segmentAllowed(m,p,next,p.id,s.gateOpen)){
+    // A cross gate can close after this path was calculated.
+    move.route=null;move.retryAt=this.clock+.25;this.E.animate(p,0,false,this.data.characters);return false;
+   }
    const prior={x:p.x,y:p.y};this.spacing??=new this.E.PartySpacing();this.spacing.resolve(m,s,{[p.id]:next},used,{priority:other.id,fixed:[other.id]});const moved=Math.hypot(p.x-prior.x,p.y-prior.y);if(moved>1e-7)p.dir=Math.abs(dx)>Math.abs(dy)?(dx>0?2:1):(dy>0?0:3);this.E.animate(p,used,moved>1e-7,this.data.characters);left-=used;if(moved<used*speed-1e-5){move.blockedFor=(move.blockedFor||0)+used;if(move.blockedFor>.45){move.route=null;move.retryAt=this.clock+.25}return false}move.blockedFor=0;if(Math.hypot(p.x-to.x,p.y-to.y)<1e-5)move.index++;
   }return Math.hypot(p.x-move.target.x,p.y-move.target.y)<1e-5;
  }
@@ -73,15 +85,23 @@ window.XBCooperationC=class {
   }
   this.state().step=null;this.state().phase='c-script';this.clearInput();this.companions.clearIdle();this.motion={moves,done};this.stop()
  }
- tickMotion(dt){const q=this.motion;if(!q)return;if(!q.moves.length){this.motion=null;q.done();return}if(this.advanceActor(q.moves[0],dt,true)){q.moves.shift();if(!q.moves.length){this.motion=null;q.done()}}}
+ tickMotion(dt){const q=this.motion;if(!q)return;if(!q.moves.length){this.motion=null;q.done();return}const move=q.moves[0],actor=this.actor(move.id),x=actor.x,y=actor.y;
+  const arrived=this.advanceActor(move,dt,true);
+  if(this.meetingStarted&&this.splitActive&&!this.saved.reunionDone){
+   q.stalled=arrived||actor.x!==x||actor.y!==y?0:(q.stalled||0)+dt;
+   if(q.stalled>1.5){this.motion=null;this.meetingStarted=false;this.reunionRetryAt=this.clock+2;this.planSplitEx();this.normal();return}
+  }
+  if(arrived){q.moves.shift();if(!q.moves.length){this.motion=null;q.done()}}}
  prepareSplit(){if(this.saved.splitPlanDone){this.beginSplit(true);return}this.companions.facePair();this.dialogue('splitPlan',()=>{this.saved.splitPlanDone=true;this.saved.splitIntroDone=true;this.beginSplit()})}
  beginSplit(resume=false){this.companions.sceneReset();this.splitActive=true;this.state().chosen=null;this.saved.splitIntroDone=true;this.planSplitEx();this.normal();this.splitActive=true;this.save();this.record('C-split-start',{room:this.saved.room})}
  occupants(room=this.saved.room){if(!this.active())return [];return [this.state().leader,this.state().follower].map(actor=>({actor,plate:this.cfg.switches.find(p=>(room==null||p.room===room)&&this.E.contains(p.trigger,actor.x,actor.y))})).filter(p=>p.plate)}
  updatePlates(dt){const occupants=this.occupants(null),now=new Set(occupants.map(p=>p.plate.id)),effective=new Set();for(const plate of this.cfg.switches){const down=now.has(plate.id)&&!(plate.room===4&&this.memoryStage!=='input'&&(this.releaseMemoryPlates||this.memoryActive&&!this.answerPress&&!this.fall));if(down)effective.add(plate.id);if(down&&!this.pressed.has(plate.id)){this.sound.play(this.cfg.pressSound);if(plate.room===4&&this.memoryStage!=='input')for(const item of occupants.filter(o=>o.plate.id===plate.id))item.actor.dir=0;}if(!down&&this.pressed.has(plate.id))this.sound.play('plate-release');const prior=this.plateVisual.get(plate.id)||0,goal=down?1:0,duration=down?this.cfg.plateTweenSeconds:this.cfg.plateReleaseSeconds;this.plateVisual.set(plate.id,prior+Math.sign(goal-prior)*Math.min(Math.abs(goal-prior),dt/duration))}this.pressed=effective;return occupants}
  depression(id){const t=this.plateVisual.get(id)||0;return t*t*(3-2*t)}
  openGroup(group){if(this.roomGate)return;this.sequence=null;if(group!==2)this.companions.bubbles.clear();this.state().step=null;this.state().phase='c-gates';this.clearInput();this.stop();this.sound.play('quiz-correct');this.sound.play('gate-rise');if(group===1)XBGateCamera.rise(this.renderer.cameraDirector);this.roomGate={group,elapsed:0};this.record('C-pair-success',{room:group});this.save(false)}
- tickGates(dt){const q=this.roomGate;q.elapsed=Math.min(this.cfg.gateSeconds,q.elapsed+dt);if(q.elapsed<this.cfg.gateSeconds)return;this.saved[q.group===1?'room1Open':'room2Open']=true;this.roomGate=null;this.assigned=null;this.companions.setHeld(false);this.updateBlocks();if(q.group===2){this.splitActive=true;this.npc={id:this.state().follower.id,target:this.cfg.meeting[this.state().follower.id]};this.normal()}else this.prepareSplit();this.save()}
- startReunion(){if(this.meetingStarted)return;this.meetingStarted=true;this.npc=null;const moves=[];if(!this.E.partySeparated(this.map(),{id:'bird',...this.cfg.meeting.bird},this.actor('ex'))){const park=[{x:900,y:1365},{x:1800,y:1365},{x:1350,y:1050}].find(q=>this.E.allowed(this.map(),q.x,q.y,'ex',false)&&this.E.partySeparated(this.map(),{id:'ex',...q},this.actor('bird'))&&this.E.worldRoute(this.map(),this.actor('ex'),[q],false,['ex'],{avoidActors:[this.actor('bird')]}).length);if(park)moves.push({id:'ex',target:park})}moves.push({id:'bird',target:this.cfg.meeting.bird},{id:'ex',target:this.cfg.meeting.ex});this.walk(moves,()=>{this.splitActive=false;this.state().chosen=null;this.companions.setHeld(false);this.normal();this.scriptBubbles('reunion',()=>{this.saved.reunionDone=true;this.save();if(this.saved.room===3)this.beginHints()})})}
+ tickGates(dt){const q=this.roomGate;q.elapsed=Math.min(this.cfg.gateSeconds,q.elapsed+dt);if(q.elapsed<this.cfg.gateSeconds)return;this.saved[q.group===1?'room1Open':'room2Open']=true;this.roomGate=null;this.assigned=null;this.companions.setHeld(false);this.updateBlocks();if(q.group===2){this.resumeCrossGates();this.splitActive=true;this.npc={id:this.state().follower.id,target:this.cfg.meeting[this.state().follower.id]};this.normal()}else this.prepareSplit();this.save()}
+ startReunion(){if(this.meetingStarted)return;
+  if(this.reunionRetryAt&&this.clock<this.reunionRetryAt)return;
+  this.meetingStarted=true;this.npc=null;const moves=[];if(!this.E.partySeparated(this.map(),{id:'bird',...this.cfg.meeting.bird},this.actor('ex'))){const park=[{x:900,y:1365},{x:1800,y:1365},{x:1350,y:1050}].find(q=>this.E.allowed(this.map(),q.x,q.y,'ex',false)&&this.E.partySeparated(this.map(),{id:'ex',...q},this.actor('bird'))&&this.E.worldRoute(this.map(),this.actor('ex'),[q],false,['ex'],{avoidActors:[this.actor('bird')]}).length);if(park)moves.push({id:'ex',target:park})}moves.push({id:'bird',target:this.cfg.meeting.bird},{id:'ex',target:this.cfg.meeting.ex});this.walk(moves,()=>{this.saved.room=3;this.resetRoomTracking();this.splitActive=false;this.state().chosen=null;this.companions.setHeld(false);this.normal();this.scriptBubbles('reunion',()=>{this.saved.reunionDone=true;this.save();if(this.saved.room===3)this.beginHints()})})}
  beginHints(){
   const d=this.saved,cam=this.renderer.cameraDirector,cfg=this.cfg;
   if(d.hintSceneDone||this.hintElapsed!=null||cam.active)return;
@@ -130,11 +150,13 @@ window.XBCooperationC=class {
  afterFinalGate(){this.companions.setHeld(false);this.assigned=null;this.npc=null;this.motion=null;this.splitActive=false;this.splitStory=null;this.sequence=null;this.memoryActive=false;this.memoryStage=null;this.resetMemoryConfirmation();this.completionStanceHeld=false;this.state().step=null;this.state().autoPath=[];if(this.saved.successSceneDone){this.normal();return}this.dialogue('correct',()=>this.dialogue('memoryComplete',()=>{this.saved.successSceneDone=true;this.normal()}))}
  gateOpened(){if(this.active()&&this.saved.solved)this.afterFinalGate()}
  events(){
-  if(!this.active())return false;const d=this.saved,s=this.state();if(s.phase!=='explore')return true;const room=this.playerRoom(s.leader);if(room!==d.room){d.room=room;this.save();this.record('C-room-enter',{room})}
+  if(!this.active())return false;const d=this.saved,s=this.state();if(s.phase!=='explore')return true;let room=this.playerRoom(s.leader);
+  if(this.splitActive&&!d.reunionDone&&this.roomAt(s.leader)>=3)room=2;
+  if(room!==d.room){d.room=room;this.save();this.record('C-room-enter',{room})}
   if(room===1&&!d.tutorialDone&&this.cfg.switches.some(p=>p.room===1&&Math.hypot(p.stand.x-s.leader.x,p.stand.y-s.leader.y)<330)){this.dialogue('tutorial',()=>{d.tutorialDone=true;this.normal()});return true}
   if(d.room1Open&&!d.splitPlanDone&&!d.room2Open){this.prepareSplit();return true}
   this.recordRouteArrivals();
-  if(room===3&&d.room2Open&&d.routeOrder.length===2&&!d.reunionDone&&this.roomAt(this.actor('ex'))===3&&this.roomAt(this.actor('bird'))===3&&Math.hypot(this.actor('bird').x-this.actor('ex').x,this.actor('bird').y-this.actor('ex').y)<this.cfg.meetingRadius){this.startReunion();return true}
+  if(d.room2Open&&d.routeOrder.length===2&&!d.reunionDone&&this.roomAt(this.actor('ex'))===3&&this.roomAt(this.actor('bird'))===3){this.startReunion();return true}
   if(room===3&&d.reunionDone&&!d.hintSceneDone&&!this.sequence){this.beginHints();return true}
   if(room===4&&d.phaseOneSolved&&!d.solved&&!this.memoryActive){this.beginMemory();return true}
   if(room===4&&d.hintSceneDone&&!d.firstWrongDone){this.beginForced();return true}

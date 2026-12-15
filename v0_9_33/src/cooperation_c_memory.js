@@ -49,7 +49,16 @@ Object.assign(window.XBCooperationC.prototype,{
   if(!this.npc&&story.lookAt!=null&&this.clock>=story.lookAt){story.lookAt=null;this.actor('ex').dir=this.randomIndex(4)}
   if(!this.npc&&this.clock>=(story.pauseUntil||0)){this.npc=this.splitWanderDestination();if(!this.npc)story.pauseUntil=this.clock+1}
  },
- blocksSplitLane(to){if(!this.active()||!this.splitActive||this.saved.room2Open||to.y>=2930||to.y<1410)return false;const wrong=this.state().leader.id==='ex'?to.x>1350:to.x<1350;if(wrong&&this.clock>=(this.laneNoticeAt||0)){this.laneNoticeAt=this.clock+2;this.toast?.(this.lines.splitLane)}return wrong},
+ blocksSplitLane(to){if(!this.active())return false;
+  if(this.saved.room===3&&this.roomAt(this.state().leader)===3&&to.y<975&&
+     (!this.saved.hintSceneDone||this.assigned||this.companions.blocksParty())){
+   if(this.clock>=(this.laneNoticeAt||0)){this.laneNoticeAt=this.clock+2;this.companions.blockExit()}
+   return true;
+  }
+  if(!this.splitActive)return false;
+  if(to.y<1410&&!this.saved.room2Open)return true;
+  if(!this.saved.reunionDone&&this.roomAt(this.state().follower)<3&&to.y<1380&&to.y<this.state().leader.y)return true;
+  if(this.saved.room2Open||to.y>=2930)return false;const wrong=this.state().leader.id==='ex'?to.x>1350:to.x<1350;if(wrong&&this.clock>=(this.laneNoticeAt||0)){this.laneNoticeAt=this.clock+2;this.toast?.(this.lines.splitLane)}return wrong},
  blocksLeaderChange(source){return this.active()&&this.splitActive&&!['C-resume','C-return-third'].includes(source)},
  memoryEntranceSealed(){return this.memoryReturnLocked()&&this.memoryStage!=='retreat'&&['ex','bird'].every(id=>this.actor(id).y<this.cfg.room4Prerequisite.y)},
  memoryReturnLocked(){return this.active()&&this.memoryActive&&!this.saved.solved&&!this.fall},
@@ -59,7 +68,7 @@ Object.assign(window.XBCooperationC.prototype,{
   const s=this.state(),p=this.actor('ex'),waiting=this.splitActive&&!this.saved.reunionDone&&s.phase==='explore'&&s.leader.id==='bird'&&!s.step&&!s.leader.moving&&!p.moving&&this.E.contains(this.cfg.switches.find(q=>q.id==='r2-left').trigger,p.x,p.y)&&!this.saved.crossPlates.right&&!this.splitStory;
   if(!waiting){this.lookIdle=0;this.lookNext=null;return}this.lookIdle+=dt;const cfg=this.cfg.waitingLook;if(this.lookIdle<cfg.idleSeconds)return;this.lookNext??=this.clock+cfg.checkSeconds[0]+Math.random()*(cfg.checkSeconds[1]-cfg.checkSeconds[0]);if(this.clock<this.lookNext)return;this.lookNext=this.clock+cfg.checkSeconds[0]+Math.random()*(cfg.checkSeconds[1]-cfg.checkSeconds[0]);if(Math.random()>cfg.chance)return;const dirs=[0,1,2,3].filter(d=>d!==p.dir);p.dir=dirs[Math.floor(Math.random()*dirs.length)];this.record('C-wait-look',{actor:'ex',dir:p.dir});
  },
- upgradeInteraction(){if(this.memoryStage==='input'&&this.readyMemoryPair())return {id:'C-memory-confirm',type:'cooperation',kind:'object',priority:100,distance:0,action:'memoryConfirm'};const ch=this.treasures?.chests().find(ch=>ch.kind==='hint');if(ch&&this.saved.room===2&&this.treasures.near(this.state().leader,ch,ch.interactionDistance))return {id:'C-hint-chest',type:'cooperation',kind:'object',priority:90,distance:0,action:'hintChest',chest:ch};return null},
+ upgradeInteraction(){if(this.memoryStage==='input'&&this.readyMemoryPair())return {id:'C-memory-confirm',type:'cooperation',kind:'object',priority:100,distance:0,action:'memoryConfirm'};const ch=this.treasures?.chests().find(ch=>ch.kind==='hint');if(ch&&this.roomAt(this.state().leader)===2&&this.treasures.near(this.state().leader,ch,ch.interactionDistance))return {id:'C-hint-chest',type:'cooperation',kind:'object',priority:90,distance:0,action:'hintChest',chest:ch};return null},
  action(){if(!this.active())return false;if(this.state().phase==='c-memory-confirm')return this.chooseMemoryConfirmation(this.confirmYes);return this.memoryStage==='input'&&this.readyMemoryPair()?this.requestMemoryConfirmation(true):false},
  confirmationKey(key,repeat=false){if(!this.active()||this.state().phase!=='c-memory-confirm')return false;if(repeat)return true;const focused=document.activeElement?.id;if(focused==='memoryNo')this.confirmYes=false;else if(focused==='memoryYes')this.confirmYes=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','w','s','a','d'].includes(key)){this.confirmYes=!this.confirmYes;this.updateConfirmationChoice()}else if([' ','Enter','e','E'].includes(key))this.chooseMemoryConfirmation(this.confirmYes);else if(key==='Escape')this.chooseMemoryConfirmation(false);return true},
  updateConfirmationChoice(){const yes=document.getElementById('memoryYes'),no=document.getElementById('memoryNo');yes.textContent=(this.confirmYes?'▶ ':'　')+this.lines.memoryYes;no.textContent=(this.confirmYes?'　':'▶ ')+this.lines.memoryNo;(this.confirmYes?yes:no).focus?.()},

@@ -260,7 +260,11 @@ window.XBMazeE=class {
     continue;
    }
    if(id.startsWith('gate_')){const n=Number(id.slice(-1));if(this.done('gate'+n))continue;dy=-window.XB_DATA.regions.D.gate.risePixels*b.height/window.XB_DATA.regions.D.gate.imageBounds.height*(this.anim[id]||0)}
-   if(id==='question'&&this.done('gate2'))continue;
+   if(id==='question'&&this.done('gate2')){
+    const example=window.XB_DATA.regions.A.quiz;
+    this.solvedFloor??={stageId:'E-question',floorAppearance:{...example.floorAppearance,bounds:{x:1200,y:1500,width:300,height:300}}};
+    r.fadedQuizFloor(this.solvedFloor);opacity=example.markerCompletedAlpha;
+   }
    if(id==='wall_fake')opacity=this.anim[id]??Number(opened);
    if(opacity<=0)continue;c.save();c.globalAlpha=opacity;
    if(id.startsWith('gate_')){c.beginPath();c.rect(b.x,b.y,b.width,b.height);c.clip()}

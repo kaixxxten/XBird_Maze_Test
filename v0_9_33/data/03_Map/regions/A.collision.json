@@ -62,9 +62,9 @@
       "id": "chest-corridor",
       "type": "rect",
       "x": 300,
-      "y": 920,
+      "y": 900,
       "width": 1485,
-      "height": 265
+      "height": 300
     },
     {
       "id": "quiz-branch",
