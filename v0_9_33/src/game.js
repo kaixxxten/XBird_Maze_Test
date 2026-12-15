@@ -4,11 +4,7 @@
   const D=await window.XB_SOURCE_READY,E=window.XBEngine,C=D.characters;
   // Optional developer comparison links; defaults remain in characters.json.
   document.body.dataset.buildVersion=D.manifest.version;document.title='X鳥迷宮 v'+D.manifest.version+'｜ふたり、迷宮。';document.querySelectorAll('[data-build-version]:not(body),.version').forEach(el=>el.textContent='v'+D.manifest.version);
-  const previewParams=new URLSearchParams(location.search);
   const development=false;
-  if([1,1.5,1.75,2].includes(Number(previewParams.get('hallScale'))))C.rendering.hallScale=Number(previewParams.get('hallScale'));
-  if([150,180,220].includes(Number(previewParams.get('frameMs'))))C.animation.frameMs=Number(previewParams.get('frameMs'));
-  if(['0','1'].includes(previewParams.get('integerPixels')))C.rendering.integerPixels=previewParams.get('integerPixels')==='1';
   let m=D.regions.HUB,progress={},T=m.tileSize,selectedLeader=D.events.initialLeader,maskOn=true;
   const $=id=>document.getElementById(id),overlay=$('overlay');
   const paths={...D.assets,ex:C.characters.ex.image,ex2:C.characters.ex.unmaskedImage,bird:C.characters.bird.image};
@@ -100,14 +96,14 @@
   let partyBlockNotice=null;
   function partyBlockArea(){
     const p=state.leader;
-    if(m.id==='C'&&cooperation.saved.room===2)return {x:0,y:0,width:m.worldWidth,height:1560};
+    if(m.id==='C'&&cooperation.saved.room===2)return {type:'rect',x:0,y:0,width:m.worldWidth,height:1560};
     const areas=[...(m.portals||[]).map(q=>q.trigger),m.exit?.triggerWorld,
       m.id==='HUB'?D.exploration.finalExit.trigger:null].filter(Boolean);
     const area=areas.find(q=>E.contains(q,p.x,p.y));
     if(area)return {...area};
     if(m.spawnWorld&&Math.abs(p.x-m.spawnWorld.x)<=95&&Math.abs(p.y-m.spawnWorld.y)<=95)
-      return {x:m.spawnWorld.x-95,y:m.spawnWorld.y-95,width:190,height:190};
-    return {x:p.x-90,y:p.y-90,width:180,height:180};
+      return {type:'rect',x:m.spawnWorld.x-95,y:m.spawnWorld.y-95,width:190,height:190};
+    return {type:'rect',x:p.x-90,y:p.y-90,width:180,height:180};
   }
   function blockedPartyDialogue(){
     const p=state.leader;
@@ -510,7 +506,7 @@
     }
     if(!state.step&&state.phase!=='auto'&&!touchDir&&!keys.length)stopActors();
   }
-  function frame(now){const dt=Math.min(.1,Math.max(0,(now-lastTime)/1000||0));lastTime=now;if(backgroundPaused||document.hidden||XBMobileUI.rotateNeeded()||records.open||XBOnline.paused){requestAnimationFrame(frame);return}if(!ending.roll)sound.scene(state.phase==='info'&&infoReturn==='title'?{...state,phase:'title'}:state);if(ending.roll){itemDisplay.hide();ending.advance(dt);requestAnimationFrame(frame);return}if(!developmentPaused){activePlaySeconds+=dt;tickTimers(dt);update(dt);if(!dungeon?.suspendsCompanions()&&!cooperation?.suspendsCompanions()&&!camera.active&&!(m.id==='E'&&mazeE.warp?.npc))companions.tick(dt,!!(keys.length||touchDir));treasures.tick(dt,dungeon?.suspendsCompanions()||!!camera.active);dungeon?.postFrame(dt);cooperation?.postFrame(dt);}if(activePlaySeconds-lastAutoAt>=10)saveAuto();itemDisplay.sync();syncCommunication();renderer.draw(state,now);companions.layout();camera.layoutParty();progressView.markers();updateLeaderControl();
+  function frame(now){const dt=Math.min(.1,Math.max(0,(now-lastTime)/1000||0));lastTime=now;if(backgroundPaused||document.hidden||XBMobileUI.rotateNeeded()||records.open){requestAnimationFrame(frame);return}if(!ending.roll)sound.scene(state.phase==='info'&&infoReturn==='title'?{...state,phase:'title'}:state);if(ending.roll){itemDisplay.hide();ending.advance(dt);requestAnimationFrame(frame);return}if(!developmentPaused){activePlaySeconds+=dt;tickTimers(dt);update(dt);if(!dungeon?.suspendsCompanions()&&!cooperation?.suspendsCompanions()&&!camera.active&&!(m.id==='E'&&mazeE.warp?.npc))companions.tick(dt,!!(keys.length||touchDir));treasures.tick(dt,dungeon?.suspendsCompanions()||!!camera.active);dungeon?.postFrame(dt);cooperation?.postFrame(dt);}if(activePlaySeconds-lastAutoAt>=10)saveAuto();itemDisplay.sync();syncCommunication();renderer.draw(state,now);companions.layout();camera.layoutParty();progressView.markers();updateLeaderControl();
     if(renderer.debug){
       const r=renderer,box=r.canvas.getBoundingClientRect();
       const actor=p=>{const a=r.actorMetrics(p);return {id:p.id,x:p.x,y:p.y,dir:p.dir,frame:p.frame,moving:p.moving,pixelX:Math.round((p.x-r.camera.x)*r.viewScale-a.width/2),pixelY:Math.round((p.y-r.camera.y)*r.viewScale-a.foot),width:a.width,height:a.height,allowed:E.allowed(m,p.x,p.y,p.id,state.gateOpen)}};
@@ -576,7 +572,6 @@
     if(/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)&&e.key!=='Escape')return;
     if(e.key===' '){e.preventDefault();if(e.repeat)return}
     if(e.key.toLowerCase()==='e'&&!e.repeat){e.preventDefault();action();return}
-    if(e.key==='F2'&&!e.repeat){e.preventDefault();toggleDebug();return}
     const direction=keyMap[e.key]||keyMap[e.key.toLowerCase()];
     if(direction){e.preventDefault();if(direction==='up'&&!e.repeat&&ending.requestNorth())return;companions.activity(true);if(!keys.includes(direction))keys.push(direction);return}
     if((e.key===' ')&&!e.repeat){e.preventDefault();if(infoReturn){($('closeInfo')||$('closeFeatures'))?.click();return}if(['choice','quiz'].includes(state.phase)){overlay.querySelector('button:focus:not(:disabled)')?.click()}else action()}
@@ -610,12 +605,6 @@
   $('touchAction').onclick=()=>{companions.activity();action()};
   document.addEventListener('pointerdown',()=>{if(backgroundPaused&&!document.hidden)syncVisibility();companions.activity()},{passive:true});
   $('interactButton').onclick=()=>{companions.activity();action()};
-  function toggleDebug(){const on=renderer.toggleDebug();document.body.dataset.debug=String(on);$('debug').setAttribute('aria-pressed',String(on));$('debug').textContent=on?'判定 ON':'判定';$('debugSave').hidden=!on;}
-  $('debug').onclick=toggleDebug;
-  $('debugSave').onclick=()=>{
-    const data={version:D.manifest.version,userAgent:navigator.userAgent,viewport:[innerWidth,innerHeight,devicePixelRatio],events:log,frames:debugTrace};
-    const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='XBird_Maze_movement_debug.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-  };
   function confirmRestart(newRun=false){if(camera.active||!['title','explore','clear'].includes(state.phase))return;const back=state.phase;cancelContactStep(true);state.phase='new-game-confirm';show(card('<h2>はじめから</h2><p>現在の進行状況が失われます。<br>本当にはじめからやり直しますか？</p><div class="options"><button id="cancelNewGame">キャンセル</button><button id="confirmNewGame">はじめから</button></div>'),'info');$('cancelNewGame').onclick=()=>{close();state.phase=back;if(back==='title')titleScreen();if(back==='clear')showClear()};$('confirmNewGame').onclick=()=>{if(newRun){try{localStorage.removeItem(autoKey)}catch{}persistent.startNewRun();dungeon.onNewRun();cooperation.onNewRun();treasures.effects.clear();treasures.noticed.clear()}reset(newRun);record(newRun?'new-game':'restart')};}
   $('restart').onclick=()=>{
     if(camera.active||!['title','explore','clear'].includes(state.phase)){
@@ -648,7 +637,7 @@
     if(state.phase!=='info')infoReturn=state.phase;state.phase='info';
     show(card('<p class="label">'+(credits?'CREDITS':'HOW TO PLAY')+'</p><div class="info-text">'+(credits?
       creditsContent():
-      '<p>大広間から迷宮 A・B・C・D・G に入れます。<br>A・B・C・D のクリア後は F・H にも入れます。E は準備中です。</p><p>パソコン：方向キー / WASD で移動<br>スマートフォン：画面下の方向ボタン<br>会話 Space / 次へ / 決定<br>選択：ボタンを押す / 1・2・3<br>判定表示：F2 / 右上の「判定」</p><p>大広間と迷宮の物語選択前は、左下の名前欄で先頭を交代できます。物語で先頭を選んだ後は固定されます。迷宮 G ではふたりとも手動回答です。たい焼きに近づいたら会話で捕まえよう。ほかの迷宮ではエクスは自動回答、バードは手動回答です。</p><p>バードが先頭で待っていると、エクスが自由に行動することがあります。近づいて Space / 決定で呼び戻してください。離隊中は場面の移動と先頭交代ができません。<br>実績は画面下の「実績」、探索状況は右上で確認できます。実績と探索記録は同じブラウザーに保存されます。</p><p class="small">地図は保存済みのテスト用です。迷宮の脱出条件を満たして出口へ進んでください。F・H は来た道を引き返すと大広間へ戻れます。</p>')+'</div><button class="next" id="closeInfo">閉じる ▸</button>'),'info');
+      '<p>'+(XBOnline.limited?'このテスト版では、大広間と迷宮 A・B・C を探索できます。':'大広間から迷宮 A・B・C・D に入れます。<br>A・B・C・D をクリアすると E～H が開放されます。F・H は工事中の通路です。')+'</p><p>パソコン：方向キー / WASD で移動<br>スマートフォン：画面下の方向ボタン<br>会話 Space / 次へ / 決定<br>選択：ボタンを押す / 1・2・3</p><p>大広間と迷宮の物語選択前は、左下の名前欄で先頭を交代できます。物語で先頭を選んだ後は固定されます。'+(XBOnline.limited?'':'迷宮 G ではふたりとも手動回答です。たい焼きに近づいたら会話で捕まえよう。ほかの迷宮では')+'エクスは自動回答、バードは手動回答です。</p><p>バードが先頭で待っていると、エクスが自由に行動することがあります。近づいて Space / 決定で呼び戻してください。離隊中は場面の移動と先頭交代ができません。<br>実績は画面下の「実績」、探索状況は右上で確認できます。実績と探索記録は同じブラウザーに保存されます。</p><p class="small">迷宮の脱出条件を満たして出口へ進んでください。'+(XBOnline.limited?'':'F・H は来た道を引き返すと大広間へ戻れます。')+'</p>')+'</div><button class="next" id="closeInfo">閉じる ▸</button>'),'info');
     $('closeInfo').onclick=()=>{const back=infoReturn&&infoReturn!=='info'?infoReturn:'explore';infoReturn=null;state.phase=back;close();$('game').focus({preventScroll:true});if(back==='title')titleScreen();if(back==='clear')showClear()};
   }
   $('help').onclick=()=>info();$('credits').onclick=()=>info(true);
@@ -682,12 +671,7 @@
   })};
   addEventListener('resize',updateSurface);document.addEventListener('fullscreenchange',updateSurface);
   window.visualViewport?.addEventListener('resize',updateSurface);updateSurface();
-  // Read-only diagnostics + explicit prototype verification helpers. Not part of the player UI.
-  window.XBird={camera,getCameraState:()=>camera.snapshot(),getInteractionTarget:()=>{const t=interactionTarget(true);return t?{id:t.id,type:t.type,kind:t.kind,actorId:t.actorId||null,objectId:t.objectId||null}:null},version:D.manifest.version,getRuntimeState:()=>({paused:backgroundPaused||document.hidden,activePlaySeconds,pendingTimers:timers.length,timersRemaining:timers.map(t=>t.remaining)}),getEventZones:()=>structuredClone({region:m.id,choice:m.choice?{mode:m.choice.triggerMode,trigger:m.choice.triggerWorld}:null,choices:(m.choices||[]).map(q=>({id:q.id,mode:q.triggerMode,trigger:q.triggerWorld,enabled:E.choiceEnabled(m,q,state),disabledAfterQuizStageId:q.disabledAfterQuizStageId||null})),links:m.navigationLinks||[],quizzes:m.quizStages.map(q=>({id:q.stageId,trigger:q.triggerWorld}))}),getState:()=>JSON.parse(JSON.stringify(state)),sound,getLoadingState:()=>XBLoading.snapshot(),getLoadedRegions:()=>[...loadedRegions],getLog:()=>log.slice(),data:D,engine:E,renderer,
-    findPath:dest=>E.pathfind(m,E.tile(state.leader),dest,state.gateOpen),
-    exportMap:()=>renderer.preview(state),getProgress:()=>JSON.parse(JSON.stringify(progress)),getDebugTrace:()=>structuredClone(debugTrace),getDungeonDState:()=>dungeon.publicSnapshot(development),getPersistentProgress:()=>{const p=persistent.snapshot();if(!development&&p.worldProgress.dungeonD)delete p.worldProgress.dungeonD.trueTorch;return p},getCooperationState:()=>cooperation.snapshot(),getCompanionState:()=>companions.snapshot(),getCommunicationState:()=>({speaker:document.body.dataset.speaker||null,leader:state.leader.id,follower:state.follower.id}),setCompanionWaiting:value=>dungeon?.suspendsCompanions()?false:companions.setHeld(value),
-    portalTarget:id=>{const p=m.portals.find(p=>p.id===id),q={x:p.trigger.x+p.trigger.width/2,y:p.trigger.y+p.trigger.height/2};const target=E.tile(q);if(E.walkable(m,target.x,target.y,state.gateOpen))return target;throw Error('入口中心不可達：'+id)},ready:true};
-  if(development)XBDevelopment.install({runtimeStep:dt=>{if(backgroundPaused||document.hidden)return false;activePlaySeconds+=dt;tickTimers(dt);update(dt);return true},setPaused:value=>developmentPaused=!!value,dungeon,cooperation,data:D,companions,treasures,persistent,renderer,progressView,featurePanel,state:()=>state,applyLeader,update,updateLeaderControl,toast,changeScene:id=>{if(D.regions[id]?.status!=='active'||(id!=='D'&&!dungeon.canLeave()))return false;companions.sceneReset();selectedLeader='bird';return enterRegion(id)}});
+
   const mazeE=renderer.mazeE=new XBMazeE({state:()=>state,map:()=>m,renderer,store:persistent,companions,camera,sound,talk,clearInput,resetTrail,ready:partyReady,card,show,close,questionCard,later,lead:applyLeader,treasures,finishDialogue,
     completeExit:()=>{if(!persistent.value.completed.E){sound.play('clear');persistent.complete('E',maskOn)}progress.E.completed=true;record('clear',{region:'E'})},
     returnToHall:()=>backToHall()});
@@ -882,24 +866,6 @@
   persistent.subscribe(()=>{const generation=autoWrites;queueMicrotask(()=>{if(autoWrites===generation)saveAuto()})});
   addEventListener('pagehide',()=>saveAuto());
 
-  XBOnline.api={
-   clear:clearInput,
-   key:()=>persistent.key,
-   scene:id=>XBOnline.allowed(id)?enterRegion(id):false,
-   menu:()=>{if(!XBOnline.developer||camera.active||!['title','explore'].includes(state.phase)||m.id!=='HUB')return false;clearInput();XBOnline.menu();return true},
-   quick:async kind=>{
-    if(!XBOnline.developer||!['ad','all','reset'].includes(kind)||camera.active||m.id!=='HUB'||!['title','explore'].includes(state.phase))return false;
-    const w=persistent.value.worldProgress;
-    if(kind==='reset'){
-     for(const id of ['A','B','C','D','E','G'])delete persistent.value.completed[id];
-     // Preserve mechanisms, collectibles and manual slots. Reset only CLEAR and final-exit film state.
-     for(const key of ['northStairs','firstEscape','endingComplete','staffFinished'])delete w.playedEvents[key];
-     persistent.value.escaped=false;
-     for(const id of Object.keys(progress))progress[id].completed=false;
-    }else for(const id of kind==='ad'?['A','B','C','D']:['A','B','C','D','E','G']){persistent.value.completed[id]=true;if(progress[id])progress[id].completed=true;}
-    persistent.commit(false);ending.sync(persistent.snapshot());reset(true);close();state.phase='explore';clearInput();saveAuto(true);updateHUD();return true;
-   }
-  };
   XBOnline.ready();
   reset(true);window.setupEndingPreview?.(ending);lastTime=performance.now();requestAnimationFrame(frame);XBLoading.finish();
 })().catch(e=>{window.XBLoading?.fail('読み込みに失敗しました。',()=>location.reload());const o=document.getElementById('overlay');o.className='overlay open info';o.textContent=e.message;console.error(e)});
