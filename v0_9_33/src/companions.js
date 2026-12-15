@@ -51,7 +51,8 @@ window.XBCompanions=class {
 }
  canRescue(presentation=false){return !this.isHeld()&&this.detached?.state!=='announcing'&&this._base_canRescue(presentation)}
  rescue(){if(!this.canRescue())return false;this.conversation=null;this.facePair();this.detached.state='reuniting';return this._base_rescue()}
- blockExit(){
+ blockExit(transition=false){
+  if(transition&&this.transitionBlocked){this.transitionBlocked();return}
   if(this.clock<(this.blockedUntil||0))return;
   this.blockedUntil=this.clock+4;
   // The cleared C exit also waits for a following partner to physically catch up.
@@ -90,7 +91,7 @@ window.XBCompanions=class {
  if(!this.question&&!this.conversation&&!this.approach&&this.idle>=this.nextSpeech){const id=this.detached||this.idleSleep?'bird':this.random()<.5?'ex':'bird';this.idleSpeech(id);this.idleCount++;this.nextSpeech=this.idle+this.range(this.timing().repeat)}
  this.move(dt);if(this.approach?.state==='waiting'&&this.clock>=this.approach.until)this.endApproach();
 }
- layout(){const s=this.getState(),r=this.renderer,box=r.canvas.getBoundingClientRect(),factor=box.width/r.canvas.width,visible=s.phase==='explore'&&!this.isHeld()&&!r.cameraDirector?.active;for(const id of ['ex','bird']){const el=this.elements[id],b=this.bubbles.get(id),p=[s.leader,s.follower].find(p=>p.id===id);const reacting=(s.phase==='construction-reaction'||s.region==='E'&&s.phase==='dialogue')&&b?.kind==='reaction';if((!visible&&!reacting)||!b||!p){if(!el.hidden)el.hidden=true;continue}const a=r.actorMetrics(p),x=(p.x-r.camera.x)*r.viewScale*factor,y=((p.y-r.camera.y)*r.viewScale-a.foot)*factor;const remote=x<0||x>box.width||y>box.height||y+a.height*factor<0;
+ layout(){const s=this.getState(),r=this.renderer,box=r.canvas.getBoundingClientRect(),factor=box.width/r.canvas.width,visible=s.phase==='explore'&&!this.isHeld()&&!r.cameraDirector?.active;for(const id of ['ex','bird']){const el=this.elements[id],b=this.bubbles.get(id),p=[s.leader,s.follower].find(p=>p.id===id);const reacting=(s.phase==='construction-reaction'||s.region==='E'&&s.phase==='dialogue')&&b?.kind==='reaction'||s.phase==='dialogue'&&b?.kind==='party-block';if((!visible&&!reacting)||!b||!p){if(!el.hidden)el.hidden=true;continue}const a=r.actorMetrics(p),x=(p.x-r.camera.x)*r.viewScale*factor,y=((p.y-r.camera.y)*r.viewScale-a.foot)*factor;const remote=x<0||x>box.width||y>box.height||y+a.height*factor<0;
   if(remote&&!r.cooperation?.splitActive){el.hidden=true;continue}
   const text=remote?this.data.characters.characters[id].name+' 「'+b.text+'」':b.text;
   if(el.textContent!==text)el.textContent=text;

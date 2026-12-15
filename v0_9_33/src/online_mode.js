@@ -1,14 +1,15 @@
 /* Static-site playtest gate, not a security boundary. No game progress stores the unlock. */
 (()=>{
+ const full=window.XB_FULL_PREVIEW===true;
  const sessionKey='XBird_Maze.online.dev.session.v1';let developer=false;
- try{developer=sessionStorage.getItem(sessionKey)==='1'}catch{}
+ try{developer=!full&&sessionStorage.getItem(sessionKey)==='1'}catch{}
  const publicIds=new Set(['rescue10','allBehaviors','wake5','exWrong3','unmaskedClear','intuitionExit','aSushiComplete','memoryPerfect']);
- const mode=window.XBOnline={developer,paused:false,allowed:id=>developer||['HUB','A','B','C'].includes(id),
+ const mode=window.XBOnline={developer,full,limited:!full&&!developer,paused:false,allowed:id=>full||developer||['HUB','A','B','C'].includes(id),
  configure(d){
-  d.manifest.release='0.9.37-online5';d.manifest.edition=developer?'online-developer':'friends';
-  d.achievements.storageKey=developer?'XBird_Maze.online.full-test.progress.v1':'XBird_Maze.friends.ABC.progress.v1';
-  d.camera.storageKey+=developer?'.online-dev':'.friends';d.sounds.storageKey+=developer?'.online-dev':'.friends';
-  if(!developer){
+  d.manifest.release='0.9.38-online6';d.manifest.edition=full?'friends-full':developer?'online-developer':'friends';
+  d.achievements.storageKey=full?'XBird_Maze.friends.full.preview.progress.v1':developer?'XBird_Maze.online.full-test.progress.v1':'XBird_Maze.friends.ABC.progress.v1';
+  d.camera.storageKey+=full?'.friends-full':developer?'.online-dev':'.friends';d.sounds.storageKey+=full?'.friends-full':developer?'.online-dev':'.friends';
+  if(mode.limited){
    d.achievements.achievements=d.achievements.achievements.filter(a=>publicIds.has(a.id));
    d.exploration.regionIds=['A','B','C'];d.exploration.phaseOneRegionIds=['A','B','C'];d.exploration.secondWaveRegionIds=[];
    d.exploration.requiredClearCount=d.exploration.totalRegions=3;d.exploration.finalExit.enabled=false;
@@ -18,6 +19,7 @@
   }
   return d;
  },ready(){
+  if(full)return;
   if(developer){const b=document.createElement('button');b.id='onlineDeveloperMenu';b.textContent='開発者メニュー';b.onclick=()=>mode.api.menu();document.querySelector('.header-actions').append(b);setInterval(()=>{const s=window.XBird?.getState();b.hidden=s?.region!=='HUB'||!['title','explore'].includes(s?.phase)},300);try{if(sessionStorage.getItem(sessionKey+'.menu')){sessionStorage.removeItem(sessionKey+'.menu');setTimeout(()=>mode.api.menu(),0)}}catch{}}
   let count=0,last=0;
   document.addEventListener('click',e=>{if(developer||!e.target.closest('.title-card h2'))return;const now=performance.now();count=now-last<1500?count+1:1;last=now;if(count>=5){count=0;password()}});

@@ -161,7 +161,7 @@ window.XBCooperationC=class {
   if(room===4&&d.phaseOneSolved&&!d.solved&&!this.memoryActive){this.beginMemory();return true}
   if(room===4&&d.hintSceneDone&&!d.firstWrongDone){this.beginForced();return true}
   const atExit=s.gateOpen&&this.E.contains(this.map().exit.triggerWorld,s.leader.x,s.leader.y);if(!atExit)this.exitConsumed=false;
-  if(atExit&&!this.exitConsumed){if(this.canExit?!this.canExit():this.companions.blocksParty()||this.partyRejoining()){this.companions.blockExit();return true}this.exitConsumed=true;d.clearDone=true;this.save();this.complete()}
+  if(atExit&&!this.exitConsumed){if(this.canExit?!this.canExit():this.companions.blocksParty()||this.partyRejoining()){this.companions.blockExit(true);return true}this.exitConsumed=true;d.clearDone=true;this.save();this.complete()}
   return true;
  }
  postFrame(dt){

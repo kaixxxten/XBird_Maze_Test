@@ -158,7 +158,7 @@ window.XBMazeE=class {
  }
  exit(){
   if(!this.done('gate3')||this.done('escapeScene'))return false;
-  if(!this.ready()){this.companions.blockExit();return true}
+  if(!this.ready()){this.companions.blockExit(true);return true}
   const s=this.state(),lines=this.map().exitDialogue;
   this.lock('e-escape-dialogue');
   this.camera.record('E-escape-start',{sushi:!!this.store.value.worldProgress.openedChests['E:sushi']});

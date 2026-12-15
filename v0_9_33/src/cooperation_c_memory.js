@@ -56,8 +56,10 @@ Object.assign(window.XBCooperationC.prototype,{
    return true;
   }
   if(!this.splitActive)return false;
-  if(to.y<1410&&!this.saved.room2Open)return true;
-  if(!this.saved.reunionDone&&this.roomAt(this.state().follower)<3&&to.y<1380&&to.y<this.state().leader.y)return true;
+  if((!this.saved.room2Open||!this.saved.reunionDone&&this.roomAt(this.state().follower)<3)&&
+     to.y<1515&&to.y<this.state().leader.y){
+   this.companions.blockExit(true);return true;
+  }
   if(this.saved.room2Open||to.y>=2930)return false;const wrong=this.state().leader.id==='ex'?to.x>1350:to.x<1350;if(wrong&&this.clock>=(this.laneNoticeAt||0)){this.laneNoticeAt=this.clock+2;this.toast?.(this.lines.splitLane)}return wrong},
  blocksLeaderChange(source){return this.active()&&this.splitActive&&!['C-resume','C-return-third'].includes(source)},
  memoryEntranceSealed(){return this.memoryReturnLocked()&&this.memoryStage!=='retreat'&&['ex','bird'].every(id=>this.actor(id).y<this.cfg.room4Prerequisite.y)},
