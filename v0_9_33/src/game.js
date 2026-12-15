@@ -46,6 +46,15 @@
         let done=0;
         for(const group of groups.values()){
           const part=await E.loadImages(group);
+          if(id==='C'){
+            for(const prop of D.regions.C.props){
+              const key='prop-C-'+prop.id,image=part[key];
+              if(!image||!prop.cropped)continue;
+              const bounds=prop.bounds;
+              if(image.width!==bounds.width||image.height!==bounds.height)throw Error('C overlay dimensions: '+prop.id);
+              part[key]={width:D.regions.C.worldWidth,height:D.regions.C.worldHeight,worldTiles:[{...bounds,source:image}]};
+            }
+          }
           await E.prepareWorldImages(part,{...D,regions:{[id]:D.regions[id]}});
           Object.assign(images,part);XBLoading.progress(65*++done/groups.size,'素材 '+done+' / '+groups.size);
         }
@@ -291,7 +300,7 @@
     progress[m.id].completed=true;talk(D.dialogue.clear,()=>{record('clear',{region:m.id});showClear()})
   }
   function showClear(){
-    state.phase='clear';show(card('<p class="label">REGION '+m.id+' COMPLETE</p><h2>迷宮 '+m.id+'、突破。</h2><p>出口にたどり着いた！<br>大広間へ戻って、別の通路も探してみよう。</p><div class="options"><button id="returnHall">大広間へ戻る</button><button id="continueExplore">探索を続ける</button></div>'),'clear');$('returnHall').onclick=()=>{if(backToHall()===false){close();state.phase='explore';state.exitConsumed=false;if(cooperation.active())cooperation.exitConsumed=false}};$('continueExplore').onclick=()=>{close();state.phase='explore'};
+    state.phase='clear';show(card('<p class="label">REGION '+m.id+' COMPLETE</p><h2>迷宮 '+m.id+'、突破。</h2><p>出口にたどり着いた！'+(persistent.snapshot().allFormalCleared?'':'<br>大広間へ戻って、別の通路も探してみよう。')+'</p><div class="options"><button id="returnHall">大広間へ戻る</button><button id="continueExplore">探索を続ける</button></div>'),'clear');$('returnHall').onclick=()=>{if(backToHall()===false){close();state.phase='explore';state.exitConsumed=false;if(cooperation.active())cooperation.exitConsumed=false}};$('continueExplore').onclick=()=>{close();state.phase='explore'};
   }
   function near(a,b,r){if(b.triggerWorld)return b.triggerMode==='feet-point'?E.contains(b.triggerWorld,a.x,a.y):E.overlap(E.footRect(m,a.x,a.y,a.id),b.triggerWorld);const p=E.center(b);return Math.hypot(a.x-p.x,a.y-p.y)<=r*T}
   function quizReady(p,stage){
@@ -814,8 +823,17 @@
     if(autoPending||records.open&&!force||!saveable())return;
     try{
       const game=captureRecord(),raw=XBRecords.stringify({schema:2,namespace:persistent.key,at:Date.now(),game,checksum:XBRecords.checksum(game)});
-      records.decode(raw);localStorage.setItem(autoKey,raw);lastAutoAt=activePlaySeconds;
-    }catch{lastAutoAt=activePlaySeconds;persistent.storageAvailable=false;$('saveWarning').textContent='記録を保存できません。[STORAGE_UNAVAILABLE]';$('saveWarning').hidden=false}
+      records.decode(raw);
+      localStorage.setItem(autoKey,raw);
+      lastAutoAt=activePlaySeconds;
+      if(persistent.autoSaveError){persistent.autoSaveError=null;$('saveWarning').hidden=persistent.storageAvailable}
+
+    }catch(error){
+      lastAutoAt=activePlaySeconds;
+      persistent.autoSaveError=XBRecords.failureCode(error);
+      $('saveWarning').textContent='自動記録を保存できません。['+persistent.autoSaveError+']';
+      $('saveWarning').hidden=false;
+    }
   }
   async function resumeAuto(){
     let entry=null;try{entry=records.decode(localStorage.getItem(autoKey))}catch{toast('自動記録を読み込めません。既存の記録は保持されています。')}

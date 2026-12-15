@@ -429,6 +429,9 @@ function createXBEngine(){
    let scale=m.render.fullView?cv.width/m.worldWidth:cv.width/this.logicalWidth,w=cv.width/scale,h=cv.height/scale;
    let cx=m.render.fullView?0:Math.max(0,Math.min(m.worldWidth-w,state.leader.x-w/2)),cy=m.render.fullView?0:Math.max(0,Math.min(m.worldHeight-h,state.leader.y-h*.55));
    if(m.render.cameraFollow&&!options.export){const dt=Math.max(0,Math.min(.25,(time-(this.lastCameraTime??time))/1000)),f=1-Math.exp(-m.render.cameraFollow.smoothing*dt);if(!this.cameraSnap){const previous=this.followCamera||this.camera;cx=previous.x+(cx-previous.x)*f;cy=previous.y+(cy-previous.y)*f}this.cameraSnap=false;this.lastCameraTime=time}
+   if(m.id==='HUB'&&m.render.fullView&&!options.export&&document.body.classList.contains('touch-device')&&h<m.worldHeight){
+    cy=Math.max(0,Math.min(m.worldHeight-h,state.leader.y-h/2));
+   }
    this.followCamera={x:cx,y:cy};const view=!options.export&&this.cameraDirector?.view({x:cx,y:cy,scale,width:w,height:h});if(view){cx=view.x;cy=view.y;scale=view.scale;w=view.width;h=view.height}this.cinematicZoom=view?.zoom||1;this.camera={x:cx,y:cy};this.viewScale=scale;c.clearRect(0,0,cv.width,cv.height);c.save();c.scale(scale,scale);c.translate(-cx,-cy);this.sceneLayer('ground-'+m.id);if(m.id==='HUB')this.ending?.draw(c);this.quizMarkers(state,true);this.cooperation?.drawFloor(c);
    if(m.id==='E')this.mazeE.draw(c,time);
    if(m.id==='G')this.mazeG.drawGate(c);

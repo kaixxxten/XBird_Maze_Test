@@ -1,5 +1,5 @@
 /* Three durable, independent records share the game's existing progress namespace. */
-window.XBRecords=class {
+window.XBRecords=class XBRecords {
  constructor(api){
   Object.assign(this,api);
   this.dialog=document.createElement('dialog');this.dialog.className='records-dialog';
@@ -14,6 +14,12 @@ window.XBRecords=class {
   return this.store.key+'.manual.v1.'+i;
  }
  static stringify(value){return JSON.stringify(value,(key,v)=>v===Infinity?'@Infinity':v===-Infinity?'@-Infinity':v instanceof Map?{$recordMap:[...v]}:v instanceof Set?{$recordSet:[...v]}:v)}
+ static failureCode(error){
+  if(error?.name==='QuotaExceededError')return 'STORAGE_QUOTA';
+  if(error?.name==='SecurityError'||error?.name==='NotAllowedError')return 'STORAGE_DENIED';
+  if(error?.message==='Write verification failed')return 'STORAGE_VERIFY';
+  return 'RECORD_DATA';
+ }
  static checksum(game){
   const text=this.stringify(game);let hash=2166136261;
   for(let i=0;i<text.length;i++){hash^=text.charCodeAt(i);hash=Math.imul(hash,16777619)}
@@ -101,8 +107,8 @@ window.XBRecords=class {
     await this.restore(entry.game);
     this.busy=false;this.close();return;
    }
-  }catch{
-   this.message=this.mode==='save'?'記録できませんでした。保存領域を確認してください。':'この記録を読み込めませんでした。現在の進行状況は保持されています。';
+  }catch(error){
+   this.message=this.mode==='save'?'記録できませんでした。['+XBRecords.failureCode(error)+']':'この記録を読み込めませんでした。現在の進行状況は保持されています。';
   }finally{this.busy=false}
   this.render();
  }

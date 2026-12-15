@@ -248,3 +248,14 @@ body.pseudo-fullscreen .shell{box-sizing:border-box;height:100%;padding-top:max(
  body.touch-device #overlay.shared-dialogue .options:has([data-answer]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
  body.touch-device #overlay.shared-dialogue .options [data-answer]{min-width:0;padding-inline:3px;font-size:clamp(12px,1.7vw,16px);overflow-wrap:anywhere}
 }
+
+body.touch-device,body.touch-device :where(.shell,.shell *,dialog,dialog *,footer,footer *){
+ -webkit-user-select:none;user-select:none;-webkit-touch-callout:none
+}
+body.touch-device :is(input,textarea,[contenteditable="true"]){
+ -webkit-user-select:text;user-select:text;-webkit-touch-callout:default
+}
+body.touch-device .shell{max-height:var(--visual-height,100dvh)}
+
+body.touch-device .shell button{touch-action:manipulation}
+body.touch-device .touch-controls button{touch-action:none}

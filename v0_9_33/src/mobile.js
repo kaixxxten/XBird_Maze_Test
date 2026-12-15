@@ -27,6 +27,20 @@ window.XBMobileUI=(()=>{
    try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{}
   };
   document.body.classList.toggle('touch-device',touchDevice);
+  if(appleTouch){
+   const editable=target=>target?.closest?.('input,textarea,[contenteditable="true"]');
+   const shell=document.querySelector('.shell');
+   for(const event of ['selectstart','contextmenu','dragstart']){
+    shell.addEventListener(event,e=>{if(!editable(e.target))e.preventDefault()});
+   }
+   const playSurface=document.getElementById('game');
+   for(const target of [playSurface,dpad,document.getElementById('touchAction')]){
+    for(const event of ['gesturestart','gesturechange','dblclick']){
+     target.addEventListener(event,e=>e.preventDefault(),{passive:false});
+    }
+    target.addEventListener('wheel',e=>{if(e.ctrlKey)e.preventDefault()},{passive:false});
+   }
+  }
   const notice=document.createElement('div');notice.className='rotate-notice';
   notice.textContent='端末を縦向きにしてプレイしてください。';document.body.append(notice);
   const rotate=()=>{notice.hidden=!rotateNeeded();clearTouch();document.querySelector('.shell').inert=rotateNeeded()};
