@@ -1,0 +1,1 @@
+{"exQuizPauseMs":950,"exAnswerDisplayMs":600,"fadeMs":650,"choiceLabels":["バード","エクス"],"initialLeader":"ex","partySpacing":{"footRadiusScale":1.2,"yieldReleaseFactor":2.1,"repathSeconds":1.0,"followDistanceFactor":0.8},"interactionPrompts":{"facingCosine":0.65,"partnerFollowFraction":0.75,"generalEnabled":false,"generalScale":0.3333333333333333,"appearanceDelaySeconds":0.12}}
