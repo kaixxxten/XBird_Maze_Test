@@ -41,7 +41,110 @@ window.XBEnding=class {
    ],()=>{this.flags.northStairs=true;this.store.commit();s.phase='explore'});
    return true;
   }
+  const fade=document.getElementById('fade');
+  if(this.open&&this.allClearReady()&&s.phase==='explore'&&!c.active&&this.partyReady()&&
+     !fade.classList.contains('active')&&Number(getComputedStyle(fade).opacity)<=.01&&this.allClearAttempt!==s){
+   if(this.allClearHallFrame!==s){this.allClearHallFrame=s;return false}
+   return this.startAllClear();
+  }
   return false;
+ }
+
+ allClearReady(){
+  return ['A','B','C','D','E','G'].every(id=>this.store.value.completed[id]===true)&&
+    !this.flags['E:escapeScene']&&!this.flags.allClearScene;
+ }
+ startAllClear(){
+  const s=this.state(),E=this.E,m=this.hub,c=this.camera;
+  const pair=['ex','bird'].map(id=>[s.leader,s.follower].find(p=>p.id===id));
+  const original=pair.map(p=>({x:p.x,y:p.y,dir:p.dir}));
+  const ready=[{x:1530,y:850},{x:1530,y:1040}],top=[{x:1530,y:150},{x:1530,y:340}];
+  const speed=m.tileSize/(m.movement?.stepSeconds||.1);
+  const path=(actor,from,to,other)=>{
+   const route=E.worldRoute(m,{...actor,...from},[to],true,[actor.id],{allowLinks:false,avoidActors:[other]});
+   return route.length?[from,...route.map(n=>n.world)]:null;
+  };
+  const paths=[path(pair[0],original[0],ready[0],pair[1]),
+    path(pair[1],original[1],ready[1],{...pair[0],...ready[0]})];
+  if(paths.some(p=>!p)){c.record('all-clear-route-unavailable');this.allClearAttempt=s;return false}
+  // Parallel running preserves the existing separation on this straight stairway.
+  if(!E.segmentAllowed(m,ready[0],top[0],'ex',true)||
+     !E.segmentAllowed(m,ready[1],top[1],'bird',true)){
+   c.record('all-clear-stairs-unavailable');this.allClearAttempt=s;return false;
+  }
+  const length=points=>points.slice(1).reduce((sum,p,i)=>sum+Math.hypot(p.x-points[i].x,p.y-points[i].y),0);
+  const move=(actor,points,t,elapsed,running=false)=>{
+   let left=length(points)*t,q=points.at(-1);
+   for(let i=1;i<points.length;i++){
+    const a=points[i-1],b=points[i],distance=Math.hypot(b.x-a.x,b.y-a.y);
+    if(left<=distance){const u=distance?left/distance:1;q={x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u};break}
+    left-=distance;
+   }
+   const dx=q.x-actor.x,dy=q.y-actor.y;
+   if(dx||dy)actor.dir=Math.abs(dx)>Math.abs(dy)?(dx>0?2:1):(dy>0?0:3);
+   E.animate(actor,Math.max(0,elapsed-(actor.filmTime||0))*(running?1.4:1),!!(dx||dy),this.C);
+   actor.filmTime=elapsed;Object.assign(actor,q);
+   c.center={x:(pair[0].x+pair[1].x)/2,y:(pair[0].y+pair[1].y)/2};
+  };
+  this.allClearReturn={state:s,pair,original};
+  s.phase='final-film';s.step=null;s.autoPath=[];this.clearInput();this.stopActors();
+  this.companions.clearIdle();this.companions.endApproach();this.companions.bubbles.clear();
+  const steps=paths.map((points,i)=>c.hold(length(points)/speed,{
+   label:'all-clear-position-'+pair[i].id,easing:'linear',
+   onStart:()=>{pair[i].filmTime=0},
+   onUpdate:(t,e)=>move(pair[i],points,t,e)
+  }));
+  const lines=window.XB_DATA.regions.E.exitDialogue;
+  c.play('all-clear-position',steps,()=>{
+   pair.forEach(p=>{p.dir=3;delete p.filmTime});
+   this.talk([lines[5]],()=>{
+    this.talk([lines[6]],()=>this.runAllClear(pair,ready,top,move,speed));
+   });
+  });
+  return true;
+ }
+ runAllClear(pair,ready,top,move,speed){
+  const c=this.camera,s=this.state(),duration=(ready[0].y-top[0].y)/(speed*1.4);
+  s.phase='final-film';this.clearInput();document.body.classList.add('ascending');
+  c.play('all-clear-stairs',[
+   c.hold(duration,{easing:'linear',onStart:()=>{pair.forEach(p=>p.filmTime=0);this.sound.walk()},
+    onUpdate:(t,e)=>pair.forEach((p,i)=>move(p,[ready[i],top[i]],t,e,true))})
+  ],()=>{this.sound.fadeExit(.9);this.showAllClear()});
+ }
+ showAllClear(){
+  const canvas=document.createElement('canvas');canvas.id='creditsFilm';canvas.style.background='transparent';
+  document.body.append(canvas);this.roll={canvas,time:0,allClear:true};
+  document.querySelector('.shell').inert=true;
+ }
+ drawAllClear(dt){
+  const r=this.roll,cv=r.canvas,ratio=Math.min(2,devicePixelRatio||1),w=Math.round(innerWidth*ratio),h=Math.round(innerHeight*ratio);
+  if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+  r.time+=dt;const c=cv.getContext('2d'),unit=Math.min(w/24,h/22,32*ratio);
+  const ease=n=>this.camera.ease(Math.max(0,Math.min(1,n)));
+  c.clearRect(0,0,w,h);c.globalAlpha=ease(r.time/.9);c.fillStyle='white';c.fillRect(0,0,w,h);
+  c.globalAlpha=ease((r.time-.9)/.9);c.fillStyle='#24201c';c.textAlign='center';c.textBaseline='middle';
+  const rows=[['完全クリア！',1.15,-4],['ALL CLEAR!',2.3,-1],['最後まで遊んでくれてありがとう！',.8,2],['THANK YOU FOR PLAYING!',1,4],['残りの2つの迷宮は、いつか開放されるかも……？',.55,7]];
+  for(const [text,size,y]of rows){c.font='bold '+unit*size+'px Georgia,serif';c.fillText(text,w/2,h/2+unit*y,w*.9)}
+  c.globalAlpha=1;
+  if(r.time>=1.8&&!r.done){
+   r.done=true;this.flags.allClearScene=true;this.flags['E:escapeScene']=true;delete this.flags['E:sharedPending'];this.store.commit();
+   const saved=this.allClearReturn;
+   saved.pair.forEach((p,i)=>{Object.assign(p,saved.original[i]);delete p.filmTime;p.moving=false});
+   this.camera.cancel(true);this.resetTrail();this.clearInput();
+   this.roll=null;saved.state.phase='explore';this.saveAllClear();
+   this.roll=r;saved.state.phase='final-film';
+   const box=document.createElement('div');box.id='endingReturn';
+   box.innerHTML='<button>大広間へ戻る</button>';document.body.append(box);
+   box.append(this.surveyLink());box.querySelector('button').onclick=()=>{
+    box.remove();cv.remove();this.roll=null;
+    const saved=this.allClearReturn;
+    saved.pair.forEach((p,i)=>{Object.assign(p,saved.original[i]);delete p.filmTime;p.moving=false});
+    this.allClearReturn=null;document.body.classList.remove('ascending');
+    document.querySelector('.shell').inert=false;this.camera.cancel(true);this.stopActors();this.resetTrail();
+    this.clearInput();this.sound.stopSE();this.sound.exitSilenced=false;
+    saved.state.phase='explore';this.sound.setScene('HUB');this.store.commit();
+   };
+  }
  }
  draw(c){
   const im=this.renderer.images,t=this.flicker,u=this.reveal;
@@ -105,13 +208,18 @@ window.XBEnding=class {
   c.play('exit-pair',[c.focus({x:1530,y:330},3.8,1.25,{maximumZoom:4,onUpdate:(t,e)=>move(c.ease(t),e,start,ready),onEnd:()=>this.stopActors()}),c.hold(.65)],
    ()=>this.cfg.dialogue.length?this.talk(this.cfg.dialogue,walk):walk());
  }
+ surveyLink(){
+  const link=document.getElementById('surveyLink').cloneNode(true);
+  link.removeAttribute('id');link.textContent='アンケートに回答する ↗';
+  return link;
+ }
  showReturn(){
    const box=document.createElement('div');box.id='endingReturn';
-   box.innerHTML='<p>迷宮からの脱出に成功しました！</p><button>タイトルへ戻る</button>';
-   document.body.append(box);box.querySelector('button').onclick=()=>{
+   box.innerHTML='<p>迷宮からの脱出に成功しました！</p><button>大広間へ戻る</button>';
+   document.body.append(box);box.append(this.surveyLink());box.querySelector('button').onclick=()=>{
     box.remove();this.notice?.remove();this.roll?.canvas.remove();this.roll=null;
     document.body.classList.remove('credits-mode');document.querySelector('.shell').inert=false;
-    this.sound.stopSE();this.sound.setTrack(null);this.sound.exitSilenced=false;this.reset(true);
+    this.sound.stopSE();this.sound.setTrack(null);this.sound.exitSilenced=false;this.reset(false);
    };
  }
  begin(time=0){
@@ -141,6 +249,7 @@ window.XBEnding=class {
   return {x:value,animation:distance*this.cfg.staffRoll.seconds};
  }
  advance(dt){
+  if(this.roll.allClear){this.drawAllClear(dt);return}
   const r=this.roll,cfg=this.cfg.staffRoll,cv=r.canvas;
   const ratio=Math.min(2,devicePixelRatio||1),w=Math.round(innerWidth*ratio),h=Math.round(innerHeight*ratio);
   if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}

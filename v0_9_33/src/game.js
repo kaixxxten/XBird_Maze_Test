@@ -185,8 +185,9 @@
       show(card('<div class="speaker"></div><p class="dialogue-text"></p><div class="dialogue-actions"><button class="next" id="next">次へ ▸</button><button id="skipStory" type="button">SKIP</button></div>'),'dialogue');
     }
     const name=overlay.querySelector('.speaker');name.textContent=speaker;name.dataset.name=speaker;
-    $('skipStory').hidden=!dialogueOptions?.skippable;
-    overlay.querySelector('.dialogue-text').textContent=text;window.XBMobileUI?.showDialogue(text);overlay.querySelector('.dialogue-text').dataset.expression=state.expression||'';$('next').onclick=nextLine;if($('skipStory')){$('skipStory').onclick=finishDialogue;$('skipStory').onkeydown=e=>{if(e.key===' '&&!e.repeat){e.preventDefault();e.stopPropagation();finishDialogue()}}}record('line',{speaker,text});communicationKey='';syncCommunication();
+    const chestDialogue=m.id==='G'&&['math','sushi','normal'].includes(mazeG.g.pending);
+    $('skipStory').hidden=chestDialogue||!dialogueOptions?.skippable;$('skipStory').disabled=chestDialogue;
+    overlay.querySelector('.dialogue-text').textContent=text;window.XBMobileUI?.showDialogue(text);overlay.querySelector('.dialogue-text').dataset.expression=state.expression||'';$('next').onclick=nextLine;if($('skipStory')){$('skipStory').onclick=()=>{if(!chestDialogue)finishDialogue()};$('skipStory').onkeydown=e=>{if(e.key===' '&&!e.repeat){e.preventDefault();e.stopPropagation();if(!chestDialogue)finishDialogue()}}}record('line',{speaker,text});communicationKey='';syncCommunication();
   }
   function finishDialogue(){if(state.phase!=='dialogue')return;dialogue=[];dialogueOptions=null;close();const cb=afterDialogue;afterDialogue=null;cb?.()}
   let communicationKey='';
@@ -310,11 +311,10 @@
   function clearGame(){
     if(!partyReady()){companions.blockExit(true);return false}
     if(m.id==='E'&&mazeE.exit())return;
-    const finish=m.id==='G'?()=>mazeE.finishSharedG(showClear):showClear;
+    const finish=showClear;
     if(persistent.value.completed[m.id]){record('exit-revisit',{region:m.id});finish();return}
     if(dungeon?.clear())return;
     sound.play('clear');
-    if(m.id==='G'&&persistent.value.completed.E&&!mazeE.done('escapeScene'))mazeE.flags['E:sharedPending']=true;
     persistent.complete(m.id,maskOn);
     progress[m.id].completed=true;talk(D.dialogue.clear,()=>{record('clear',{region:m.id});finish()})
   }
@@ -549,7 +549,13 @@
     }
     const gap=renderer.normalFollowDistance(m);
     const ordinaryRange=gap*(talkPartner===partner&&talkMap===m?1.5:1.25);
-    const ordinaryNear=!companions.detached&&!dungeon.solo()&&distance<=ordinaryRange&&
+    const facingEachOther=()=>{
+      const a=state.leader,b=partner,n=Math.hypot(b.x-a.x,b.y-a.y);
+      const directions=[[0,1],[-1,0],[1,0],[0,-1]],u=directions[a.dir],v=directions[b.dir],cos=D.events.interactionPrompts.facingCosine;
+      return n>1e-6&&((b.x-a.x)*u[0]+(b.y-a.y)*u[1])/n>=cos&&
+        ((a.x-b.x)*v[0]+(a.y-b.y)*v[1])/n>=cos;
+    };
+    const ordinaryNear=(companions.idleSleep||facingEachOther())&&!companions.detached&&!dungeon.solo()&&distance<=ordinaryRange&&
       ['bird','ex'].every(id=>E.segmentAllowed(m,state.leader,partner,id,state.gateOpen));
     talkPartner=ordinaryNear?partner:null;talkMap=m;
     const event=m.id==='HUB'?persistent.unreadDialogue():null,posed=event&&hallProgress?.ready&&hallProgress.id===event.id&&distance<=hallProgress.gap+1e-5&&['bird','ex'].every(id=>E.segmentAllowed(m,state.leader,partner,id,state.gateOpen));
@@ -559,7 +565,7 @@
   function canInteract(presentation=false){return !!interactionTarget(presentation)}
   function interact(){
     let target=interactionTarget(true);if(!target)return false;
-    cancelContactStep(true);clearInput();target=interactionTarget(false);if(!target)return false;
+    cancelContactStep(true);clearInput();const current=interactionTarget(false);if(!current||current.id!==target.id)return false;target=current;
     record('interaction',{id:target.id,type:target.type});
     if(m.id==='G'&&['taiyaki','chest'].includes(target.type))return mazeG.interact(target);
     if(target.type==='cooperation')return cooperation.interact(target);if(target.type==='retrieve')return companions.rescue();
@@ -597,6 +603,10 @@
   addEventListener('keydown',e=>{
     if(e.defaultPrevented)return;
     if(menuKey(e))return;
+    if(state.phase==='explore'&&!records.open&&(e.key==='Enter'||e.key===' ')&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.isComposing&&
+       !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)){
+      e.preventDefault();if(!e.repeat)action();return;
+    }
     if((e.key==='Enter'||e.key===' ')&&e.target.closest?.('button,summary,a[href]')&&!overlay.contains(e.target)){
       if(e.repeat)e.preventDefault();
       return;
@@ -679,8 +689,11 @@
   }
   $('help').onclick=()=>info();$('credits').onclick=()=>info(true);
   function featurePanel(html){if(camera.active||(state.phase.startsWith('d-')||state.phase.startsWith('c-'))||['transition','fade','quiz','g-code','dialogue','choice','new-game-confirm','loading','load-error'].includes(state.phase))return false;if(state.phase!=='info')infoReturn=state.phase;state.phase='info';show(card(html+'<button class="next" id="closeFeatures">閉じる ▸</button>'),'info');$('closeFeatures').onclick=()=>{const back=infoReturn&&infoReturn!=='info'?infoReturn:'explore';infoReturn=null;state.phase=back;close();$('game').focus({preventScroll:true});if(back==='title')titleScreen();if(back==='clear')showClear()};return true}
-  $('viewSettings').onclick=()=>{if(featurePanel(camera.panel())){camera.bindPanel();$('generalPrompts').closest('label').style.display='none'}};
-  $('soundSettings').onclick=()=>{if(featurePanel(sound.panel()))sound.bindPanel()};
+  $('settings').onclick=()=>{
+    if(featurePanel('<div class="settings-content">'+camera.panel()+sound.panel()+'</div>')){
+      camera.bindPanel();$('generalPrompts').closest('label').style.display='none';sound.bindPanel();
+    }
+  };
   document.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.disabled&&!b.dataset.sfx&&!b.hasAttribute('data-answer')&&!['next','touchAction','interactButton'].includes(b.id))sound.play('confirm')},{capture:true});
   $('achievements').onclick=()=>featurePanel(progressView.listHTML());
   companions=new XBCompanions({data:D,engine:E,renderer,state:()=>state,map:()=>m,talk,rejoin:()=>{state.phase='explore';resetTrail();updateHUD()},record,store:persistent,dev:development});renderer.companion=companions;companions.transitionBlocked=blockedPartyDialogue;companions.canInteract=canInteract;companions.onHoldChange=held=>{if(state?.step){const p={x:state.follower.x,y:state.follower.y};Object.assign(state.step,{followFrom:p,followTo:p,followPath:[p],followHoldAdjusted:true})}if(!held)resetTrail()};
@@ -713,7 +726,7 @@
     completeExit:()=>{if(!persistent.value.completed.E){sound.play('clear');persistent.complete('E',maskOn)}progress.E.completed=true;record('clear',{region:'E'})},
     returnToHall:()=>backToHall()});
   const construction=new XBConstruction({data:D,E,map:()=>m,state:()=>state,store:persistent,companions,partyReady,stopActors,clearInput,record,talk,later});
-  const ending=renderer.ending=new XBEnding({E,C,renderer,camera,sound,store:persistent,hub:D.regions.HUB,cfg:D.exploration.finalExit,state:()=>state,partyReady,companions,clearInput,stopActors,talk,show,close,card,reset,resetTrail});
+  const ending=renderer.ending=new XBEnding({E,C,renderer,camera,sound,store:persistent,hub:D.regions.HUB,cfg:D.exploration.finalExit,state:()=>state,partyReady,companions,clearInput,stopActors,talk,show,close,card,reset,resetTrail,saveAllClear:()=>saveAuto(true)});
   const itemDisplay=renderer.itemDisplay=new XBItemDisplay({renderer,select:()=>{if(state.phase!=='dialogue')return null;if(m.id==='G'&&mazeG.g.pending==='ex'&&mazeG.g.keySource==='ex')return 'blue';if(m.id==='G'&&mazeG.g.pending==='sushi')return 'sushi';return treasures.displayItem||null}});
   if(development){
     window.XBErrors=[];
@@ -756,7 +769,7 @@
     return {version:D.manifest.version,value,state:structuredClone(state),progress:structuredClone(progress),maskOn,selectedLeader,
       companion:subset(companions,companionFields),trail:structuredClone(followerTrail.points),activePlaySeconds,
       coop:subset(cooperation,['assigned','npc','splitActive','memoryActive','memoryStage','waitAt','clock','releaseMemoryPlates','answerPress','confirmDeclinedKey']),
-      fish:m.id==='G'?structuredClone(mazeG.fish):null,warpLatch:m.id==='E'?{...mazeE.latches}:null,
+      fish:m.id==='G'?mazeG.saveFish():null,warpLatch:m.id==='E'?{...mazeE.latches}:null,
       layout:{region:m.id,width:m.worldWidth,height:m.worldHeight,tileSize:T,collision:structuredClone(m.collision),rows:m.rows.slice()},
       runtime:{schema:1,companion:controllerSnapshot(companions),cooperation:m.id==='C'?controllerSnapshot(cooperation):null,dungeon:m.id==='D'?controllerSnapshot(dungeon):null}};
   }
@@ -839,7 +852,7 @@
       }
       if(id==='C')cooperation.recoverSplitBoundary();
       mazeG.onEnter(id);
-      if(id==='G'&&g.fish)mazeG.fish=structuredClone(g.fish);
+      if(id==='G'&&g.fish)mazeG.restoreFish(g.fish);
       if(id==='E'){mazeE.enter();Object.assign(mazeE.latches,g.warpLatch)}
       let adjusted=false;
       if(oldMap){
