@@ -106,6 +106,10 @@
     return {type:'rect',x:p.x-90,y:p.y-90,width:180,height:180};
   }
   function blockedPartyDialogue(){
+    // C's solved exit may wait for an attached follower around a corner.
+    // Keep the transition blocked, but let normal following finish without a dialogue lock.
+    if(m.id==='C'&&cooperation?.saved.solved&&!companions.blocksParty()&&
+       !cooperation.independent()&&!cooperation.npc&&!cooperation.roomGate&&cooperation.sequence?.key!=='reunion')return;
     const p=state.leader;
     if(partyBlockNotice&&partyBlockNotice.region===m.id&&E.contains(partyBlockNotice.area,p.x,p.y))return;
     partyBlockNotice={region:m.id,area:partyBlockArea()};
