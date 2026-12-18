@@ -32,7 +32,7 @@
 /* v0.4 UI: static panels, non-modal speech and single-shot notices. */
 [hidden]{display:none!important}#ambientLayer,#clearMarkers{position:absolute;inset:0;pointer-events:none;z-index:3;overflow:hidden}.speech-bubble{position:absolute;left:0;top:0;max-width:min(230px,78%);background:#f4efdd;color:#343b39;border:1px solid #d3c79a;border-radius:10px;padding:8px 11px;font:12px/1.6 "Yu Gothic UI","Meiryo",sans-serif;box-shadow:0 3px 12px #0004;white-space:normal;overflow-wrap:anywhere}.speech-bubble:after{content:"";position:absolute;left:50%;bottom:-6px;border-width:6px 6px 0;border-style:solid;border-color:#f4efdd transparent transparent}.speech-bubble{animation:speech-appear .18s ease-out}@keyframes speech-appear{from{opacity:0}to{opacity:1}}
 #questTracker{position:absolute;right:8px;top:43px;width:min(254px,57%);z-index:3;background:#142027e8;border:1px solid #a99c6b99;border-radius:5px;padding:7px 9px;font-size:10px;box-shadow:0 3px 12px #0004}#questToggle{display:block;width:100%;text-align:left;border:0;padding:0;color:#dfcf9c;font-weight:600;letter-spacing:.5px;font-size:11px;transition:none}#questBody{padding-top:7px}.quest-row{display:flex;justify-content:space-between;gap:5px;line-height:1.8;color:#b3bdbc}.quest-row.complete,.region-dots .complete{color:#e4d09b}.exploration-count{border-top:1px solid #b5ae7b44;margin-top:6px;padding-top:5px;color:#bdb79e}.region-dots{display:flex;gap:4px;margin-top:5px}.region-dots span{flex:1;text-align:center;background:#384649;border:1px solid #65716c;font-size:8px;line-height:1.6}.region-dots .complete{background:#615b3c;border-color:#a39869}.clear-marker{position:absolute;transform:translate(-50%,0);white-space:nowrap;color:#ffe4a1;background:#112326e0;border:1px solid #b9aa72;padding:1px 4px;font-size:9px;font-weight:600;box-shadow:0 1px 3px #0008}
-#companionHint{position:absolute;left:8px;bottom:8px;z-index:3;background:#142027e6;color:#e1d09a;padding:5px 7px;max-width:80%;font-size:10px;pointer-events:none}#achievementNotice{position:absolute;left:10px;bottom:12px;z-index:6;display:flex;gap:10px;align-items:center;padding:10px 13px;max-width:min(300px,80%);background:#14262bed;border:1px solid #a69a68;border-radius:7px;pointer-events:none;opacity:0;transform:translateY(6px);transition:opacity .2s,transform .2s}#achievementNotice.show{opacity:1;transform:translateY(0)}#achievementNotice>span,.achievement>span{font-size:20px;color:#d6bd75}#achievementNotice small{display:block;color:#cbb77c;font-size:9px}#achievementNotice strong{display:block;margin-top:4px;font-size:12px}#achievementNotice img,.achievement img{width:28px;height:28px;object-fit:contain;image-rendering:pixelated}.achievement-title{font-size:20px;font-weight:500;color:#e1d29b;margin:0 0 12px}.achievement-list{max-height:50vh;overflow:auto}.achievement{display:flex;gap:15px;align-items:center;padding:12px 5px;border-bottom:1px solid #68756c55}.achievement>span{min-width:28px;text-align:center}.achievement strong{font-size:13px}.achievement p{font-size:11px;color:#aebfba;line-height:1.8;margin:5px 0 0}.achievement.locked{color:#8b9b99}.footer-actions{display:flex;gap:15px;align-items:center}.footer-actions [hidden]{display:none}.dev-settings{display:flex;flex-direction:column;gap:10px;font-size:12px;max-height:49vh;overflow:auto}.dev-settings label{display:flex;align-items:center;gap:8px}.dev-settings button{padding:7px}.dev-settings select{max-width:100%;background:#1d3035;color:#e0dfcf;border:1px solid #6d8078;padding:4px}#saveWarning{font-size:8px;color:#d4b897}
+#companionHint{position:absolute;left:8px;bottom:8px;z-index:3;background:#142027e6;color:#e1d09a;padding:5px 7px;max-width:80%;font-size:10px;pointer-events:none}#achievementNotice{position:absolute;left:10px;bottom:12px;z-index:8;display:flex;gap:10px;align-items:center;padding:10px 13px;max-width:min(300px,80%);background:#14262bed;border:1px solid #a69a68;border-radius:7px;pointer-events:none;opacity:0;transform:translateY(6px);transition:opacity .2s,transform .2s}#achievementNotice.show{opacity:1;transform:translateY(0)}#achievementNotice>span,.achievement>span{font-size:20px;color:#d6bd75}#achievementNotice small{display:block;color:#cbb77c;font-size:9px}#achievementNotice strong{display:block;margin-top:4px;font-size:12px}#achievementNotice img,.achievement img{width:28px;height:28px;object-fit:contain;image-rendering:pixelated}.achievement-title{font-size:20px;font-weight:500;color:#e1d29b;margin:0 0 12px}.achievement-list{max-height:50vh;overflow:auto}.achievement{display:flex;gap:15px;align-items:center;padding:12px 5px;border-bottom:1px solid #68756c55}.achievement>span{min-width:28px;text-align:center}.achievement strong{font-size:13px}.achievement p{font-size:11px;color:#aebfba;line-height:1.8;margin:5px 0 0}.achievement.locked{color:#8b9b99}.footer-actions{display:flex;gap:15px;align-items:center}.footer-actions [hidden]{display:none}.dev-settings{display:flex;flex-direction:column;gap:10px;font-size:12px;max-height:49vh;overflow:auto}.dev-settings label{display:flex;align-items:center;gap:8px}.dev-settings button{padding:7px}.dev-settings select{max-width:100%;background:#1d3035;color:#e0dfcf;border:1px solid #6d8078;padding:4px}#saveWarning{font-size:8px;color:#d4b897}
 @media(max-width:700px),(pointer:coarse){#questTracker{top:33px;right:6px;padding:6px 7px;width:min(210px,65%);font-size:9px}#questToggle{font-size:10px}.speech-bubble{font-size:10px;padding:6px 8px;max-width:80%}.region-dots{gap:2px}.clear-marker{font-size:7px;padding:1px 3px}#companionHint{font-size:8px;bottom:6px;left:6px}#achievementNotice{padding:7px 9px;gap:7px}#achievementNotice strong{font-size:10px}#achievementNotice small{font-size:8px}.achievement{padding:9px 3px}.achievement strong{font-size:11px}.achievement p{font-size:10px}.footer-actions{gap:12px}.control-bar .desktop-hint{display:none}}
 @media(max-width:350px){.control-bar{gap:3px;padding:3px 5px}.leader-switch{font-size:8px;padding:3px 2px}.leader-status{font-size:8px;margin-left:3px}.mask-toggle{font-size:8px;padding:3px 4px}.red-dot,.blue-dot{margin-right:2px;width:4px;height:4px}}
 .speech-bubble{transition:opacity .22s}.speech-bubble.fading{opacity:0}
@@ -260,6 +260,9 @@ body.touch-device .shell{max-height:var(--visual-height,100dvh)}
 body.touch-device .shell button{touch-action:manipulation}
 body.touch-device .touch-controls button{touch-action:none}
 
+@media(max-width:700px) and (orientation:portrait){
+ body[data-region] .shell>header{flex-basis:auto}
+}
 @media(orientation:portrait){
  body.touch-device[data-region] .shell>header{position:relative;z-index:2;flex:0 0 auto;height:auto;min-width:0;flex-wrap:wrap}
  body.touch-device[data-region] .shell>.game-frame{min-height:0;max-height:100%;flex-shrink:1}
@@ -272,3 +275,29 @@ body.touch-device .touch-controls button{touch-action:none}
 .survey-link:hover{background:#354348;border-color:var(--gold)}
 .survey-link:focus-visible{outline:2px solid #e6d19b;outline-offset:2px}
 #endingReturn .survey-link{margin-left:12px}
+
+/* Reserve more of a short portrait viewport for the maze. The regular touch layout stays above. */
+body.compact-touch[data-region] .shell{gap:3px}
+body.compact-touch .shell>header{gap:2px 4px}
+body.compact-touch header .eyebrow{display:none}
+body.compact-touch header .seal{font-size:18px}
+body.compact-touch header h1{font-size:12px;letter-spacing:.4px;white-space:nowrap}
+body.compact-touch .header-actions{gap:2px}
+body.compact-touch .header-actions>button{min-height:30px;padding:2px 4px}
+body.compact-touch .control-bar{flex-basis:29px;min-height:29px;padding-block:2px}
+body.compact-touch .touch-controls{flex-basis:112px;height:112px;padding:0 5px}
+body.compact-touch .dpad{height:112px;grid-template:repeat(3,34px) / repeat(3,44px)}
+/* The shorter rows borrow space from the empty corners of the cross. Hit areas never overlap. */
+body.compact-touch .dpad button{min-width:44px;min-height:44px;align-self:start;position:relative;isolation:isolate;background:none;border:0;font-size:15px}
+body.compact-touch .dpad button::before{content:"";position:absolute;inset:4px;z-index:-1;pointer-events:none;background:#202e36;border:1px solid #526166;border-radius:3px;transition:background .15s,border-color .15s}
+body.compact-touch .dpad button:hover::before{background:#354348;border-color:var(--gold)}
+body.compact-touch .dpad button.active::before{background:#665b3b;border-color:#e4cf91}
+body.compact-touch .touch-controls #touchAction{width:48px;height:48px;margin:0;font-size:12px}
+body.compact-touch footer{flex:0 0 auto;min-height:0;gap:1px}
+body.compact-touch .footer-actions{flex-wrap:wrap}
+body.compact-touch .footer-actions :is(button,a){min-height:29px;font-size:9px;padding:2px 3px}
+body.compact-touch #overlay:not(.g-code){padding:4px}
+body.compact-touch #overlay:is(.dialogue,.shared-dialogue) .card{height:min(154px,100%);min-height:0;max-height:100%}
+body.compact-touch #overlay:not(.dialogue,.shared-dialogue,.g-code) .card{max-height:100%;overflow:auto}
+body.compact-touch .settings-content{max-height:none;overflow:visible}
+body.compact-touch .records-dialog{position:fixed;inset:max(5px,env(safe-area-inset-top)) 0 auto;margin:0 auto;max-height:calc(var(--visual-height,100vh) - max(5px,env(safe-area-inset-top)) - max(5px,env(safe-area-inset-bottom)))}

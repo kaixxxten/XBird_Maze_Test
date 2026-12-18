@@ -2,6 +2,12 @@
    Only the hunt and resumable story cursor need region-specific save data. */
 window.XBMazeG=class {
  static ids=['anko1','anko2','anko3','anko4','custard1','custard2','custard3','custard4','blue'];
+ static collection(caught){
+  const count=kind=>this.ids.filter(id=>id.startsWith(kind)&&caught[id]).length;
+  const key=Number(!!caught.blue),red=count('anko'),orange=count('custard');
+  return {ready:key===1&&red>=2&&orange>=3,
+   text:'収集状況：'+(key?'カギ':'？の魚')+' '+key+'/1、赤 '+red+'/2、オレンジ '+orange+'/3'};
+ }
  static restore(raw){
   const r=raw||{},caught=Object.fromEntries(this.ids.filter(id=>r.caught?.[id]===true).map(id=>[id,true]));
   const g={caught,keySource:caught.blue?(r.keySource==='ex'?'ex':'player'):null,
@@ -9,6 +15,10 @@ window.XBMazeG=class {
    line:Number.isInteger(r.line)&&r.line>=0?r.line:0};
   for(const key of ['password','spawned','seen','flavors','autoDone','math','sushi','promoDone','blinkSeen','hunterDone'])g[key]=r[key]===true;
   for(const kind of ['anko','custard'])g[kind]=Object.keys(caught).some(id=>id.startsWith(kind));
+  // Existing sessions with a spawned school retain their unrestricted movement.
+  g.exploreSeconds=Number.isFinite(r.exploreSeconds)?Math.max(0,Math.min(60,r.exploreSeconds)):(g.spawned?60:0);
+  g.collectionAnnounced=r.collectionAnnounced??this.collection(caught).ready;
+  g.collectionAnnounced=g.collectionAnnounced===true;
   g.blinks=Math.max(0,Math.min(2,Number.isInteger(r.blinks)?r.blinks:0));
   g.blinkCooldown=Math.min(15,Math.max(0,Number(r.blinkCooldown)||0));
   return g;
@@ -27,6 +37,7 @@ window.XBMazeG=class {
   if(this.g.spawned)this.spawn();
   if(!this.g.pending&&this.followUp())this.checkpoint(this.followUp());
  }
+ leave(){this.store.commit(false)}
  checkpoint(pending){
   this.g.pending=pending;this.g.line=0;this.store.commit();
  }
@@ -45,7 +56,15 @@ window.XBMazeG=class {
    if(this.companions.detached)return false;
    g.autoDone=true;this.checkpoint(this.followUp());return this.resume();
   }
-  const lines=this.data.mazeG[k],i=Math.min(g.line,lines.length-1);
+  const lines=this.data.mazeG[k].slice();
+  const capture=['anko','custard','blue','ex'].includes(k);
+  const completeLine=capture&&XBMazeG.collection(g.caught).ready&&!g.collectionAnnounced;
+  if(capture){
+   const progress=XBMazeG.collection(g.caught).text+(completeLine?'\n\nすべて集まった！':'');
+   if(k==='anko'||k==='custard')lines[0]=[lines[0][0],lines[0][1]+'\n\n'+progress];
+   else lines.push(['SYSTEM',progress]);
+  }
+  const i=Math.min(g.line,lines.length-1);
   this.record('G-story',{stage:k,line:i});
   this.talk(lines.slice(i),()=>{
    this.state().phase='explore';
@@ -72,6 +91,7 @@ window.XBMazeG=class {
    if(next)this.resume();else this.companions.activity(false);
   },{onLine:n=>{
    const line=i+n,items=this.store.value.worldProgress.items;
+   if(completeLine&&line===lines.length-1){g.collectionAnnounced=true;this.store.commit(false)}
    if(k==='hunter'&&line===3&&!items.taiyakiTicket){
     items.taiyakiTicket=1;this.sound.play('g-ticket');this.record('G-ticket',{quantity:1});
    }
@@ -102,9 +122,13 @@ window.XBMazeG=class {
   if(this.g.pending)return false;
   if(t.type==='taiyaki')return this.capture(t.fish,false);
   if(t.chest.id==='normal')return this.openChest('normal');
+  if(this.g.sushi||this.sideOpen||this.store.value.worldProgress.openedChests['G:sushi'])return false;
+  // Finish a previously accepted calculation even if it predates the new requirements.
+  if(this.g.math)return this.play('math');
   if(!this.g.password)return this.code('password');
-  if(!this.g.keySource){
-   this.talk([this.data.mazeG.intro[2]],()=>{this.state().phase='explore'});return true;
+  const collection=XBMazeG.collection(this.g.caught);
+  if(!collection.ready){
+   this.talk([['SYSTEM',this.data.mazeG.intro[2][1]+'\n\n'+collection.text]],()=>{this.state().phase='explore'});return true;
   }
   if(this.companions.blocksParty()){this.companions.blockExit();return false}
   return this.code('math');
@@ -219,6 +243,25 @@ window.XBMazeG=class {
   return this.nodes.filter(n=>[s.leader,s.follower].every(a=>Math.hypot(n.x-a.x,n.y-a.y)>=radius)&&
    chests.every(({bounds:b})=>!this.E.overlap({x:n.x-70,y:n.y-70,width:140,height:140},b)));
  }
+ saveFish(){
+  const point=n=>({x:n.x,y:n.y});
+  return this.fish.map(({to,from,history,...fish})=>({...fish,to:point(to),from:from?point(from):null,history:history.map(point)}));
+ }
+ restoreFish(saved){
+  const nodes=new Map(this.nodes.map(n=>[n.x+','+n.y,n]));
+  const resolve=p=>{
+   const node=p&&nodes.get(p.x+','+p.y);
+   if(!node)throw Error('Invalid fish route');
+   return node;
+  };
+  const ids=new Set();
+  this.fish=saved.map(f=>{
+   if(!XBMazeG.ids.includes(f.id)||ids.has(f.id)||this.g.caught[f.id]||
+      !Number.isFinite(f.x)||!Number.isFinite(f.y)||!Array.isArray(f.history))throw Error('Invalid fish record');
+   ids.add(f.id);
+   return {...f,to:resolve(f.to),from:f.from?resolve(f.from):null,history:f.history.map(resolve)};
+  });
+ }
  place(id,n){
   return {id,kind:id.replace(/[0-9]/g,''),x:n.x,y:n.y,to:n,history:[],phase:this.random()*6.28,face:1,angle:0,wait:0,flee:0,cool:0,close:false};
  }
@@ -234,8 +277,9 @@ window.XBMazeG=class {
   if(ids.includes('blue'))ids.unshift(ids.splice(ids.indexOf('blue'),1)[0]);
   for(const id of ids){
    const spawn=this.map().spawnWorld,player=this.state().leader;
-   const distant=id==='blue'?sites.filter(n=>Math.hypot(n.x-spawn.x,n.y-spawn.y)>=1200&&Math.hypot(n.x-player.x,n.y-player.y)>=1200):sites;
-   const pool=distant.length?distant:sites;
+   const clearance=n=>Math.min(Math.hypot(n.x-spawn.x,n.y-spawn.y),Math.hypot(n.x-player.x,n.y-player.y));
+   const distant=id==='blue'?sites.filter(n=>clearance(n)>=1200):sites;
+   const pool=distant.length?distant:[sites.reduce((best,n)=>clearance(n)>clearance(best)?n:best)];
    const ranked=pool.map(n=>({n,dist:Math.min(...this.fish.map(f=>Math.hypot(f.x-n.x,f.y-n.y)),5500)}))
     .filter(p=>p.dist>=600).sort((a,b)=>b.dist-a.dist);
    const choices=ranked.filter(p=>p.dist>=ranked[0].dist*.84);
@@ -283,7 +327,15 @@ window.XBMazeG=class {
     const weight=v=>Math.hypot(v.x-a.x,v.y-a.y)-(v.links.length===1?420:0);
     const avoid=f.flee||(dist<560&&this.random()<.80);
     if(avoid&&n.links.length>2)pool=n.links.filter(v=>v!==f.from);
-    f.to=avoid?pool.reduce((u,v)=>weight(u)>weight(v)?u:v):pool[Math.floor(this.random()*pool.length)];
+    if(f.kind==='blue'&&this.g.exploreSeconds<60&&dist<1200){
+     // Keep moving on the original graph. Prefer edges that lead away from the player.
+     const distance=v=>Math.hypot(v.x-a.x,v.y-a.y);
+     const away=n.links.filter(v=>distance(v)>=distance(n));
+     const fresh=away.filter(v=>!f.history.includes(v));
+     pool=fresh.length?fresh:away;
+     f.to=pool.length?pool[Math.floor(this.random()*pool.length)]:
+      n.links.reduce((u,v)=>distance(u)>distance(v)?u:v);
+    }else f.to=avoid?pool.reduce((u,v)=>weight(u)>weight(v)?u:v):pool[Math.floor(this.random()*pool.length)];
     const pause=f.from&&!f.flee&&this.random()<.13;f.from=n;
     if(pause){f.wait=2+this.random()*3;break}
     continue;
@@ -424,6 +476,10 @@ window.XBMazeG=class {
   if(g.blinkCooldown>0)g.blinkCooldown=Math.max(0,g.blinkCooldown-dt);
   if(g.pending&&(!['rejoin','bringKey'].includes(g.pending)||!this.companions.detached))return this.resume();
   if(s.pendingGateOpening){s.pendingGateOpening=false;return this.startGateOpening()}
+  if(g.exploreSeconds<60){
+   g.exploreSeconds=Math.min(60,g.exploreSeconds+dt);
+   if(g.exploreSeconds===60)this.store.commit(false);
+  }
   this.time+=dt;
   if(!this.fish.length)return false;
   if(!g.pending&&!g.seen&&this.fish.some(f=>this.visible(f)&&this.near(s.leader,f,168)))return this.play('seen');

@@ -1,11 +1,46 @@
 /* Screen-space controls and dialogue. World movement and collision stay in game.js. */
 window.XBMobileUI=(()=>{
  const appleTouch=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
- const touchDevice=appleTouch||matchMedia('(pointer:coarse)').matches;
+ const coarsePointer=matchMedia('(pointer:coarse)');
+ const touchDevice=()=>appleTouch||coarsePointer.matches;
  const landscape=matchMedia('(orientation:landscape)');
- const rotateNeeded=()=>touchDevice&&landscape.matches;
- const mobile=()=>innerWidth<=700||matchMedia('(pointer:coarse)').matches;
+ const rotateNeeded=()=>touchDevice()&&landscape.matches;
+ const mobile=()=>innerWidth<=700||coarsePointer.matches;
  let pointer=null,dpad=null,setDirection=()=>{},pages=[],pageText=null;
+ let viewportWidth=0,viewportHeight=0,viewportDpr=0,normalChrome=0,compact=false,pageWidth=0,pageHeight=0;
+ function syncTouchLayout(){
+   const touch=touchDevice(),body=document.body;
+   if(body.classList.contains('touch-device')===touch)return false;
+   body.classList.toggle('touch-device',touch);
+   document.getElementById('fullscreenToggle').hidden=!touch&&!document.documentElement.requestFullscreen;
+   return true;
+ }
+ function updateViewport(){
+   const touchChanged=syncTouchLayout();
+   const v=window.visualViewport,root=document.documentElement;
+   if(v&&Math.abs(v.scale-1)>=.01&&viewportHeight)return null;
+   const width=Math.round(v?.width||root.clientWidth||innerWidth);
+   const height=Math.floor(v?.height||innerHeight||root.clientHeight);
+   if(!width||!height)return null;
+   const widthChanged=viewportWidth!==width, heightChanged=viewportHeight!==height;
+   const dprChanged=viewportDpr!==devicePixelRatio;
+   if(heightChanged)root.style.setProperty('--visual-height',height+'px');
+   const portraitTouch=coarsePointer.matches&&!landscape.matches;
+   const measureNormal=portraitTouch&&(!compact||widthChanged);
+   if(measureNormal){
+     if(compact)document.body.classList.remove('compact-touch');
+     const chrome=document.querySelector('.shell').clientHeight-document.querySelector('.stage').clientHeight;
+     normalChrome=Math.max(0,chrome);
+   }
+   // The normal chrome is the measured header, controls, footer and safe-area padding.
+   // Retain that measurement in compact mode and leave a small margin before switching back.
+   const target=Math.min(height*.5,width*.8);
+   const next=portraitTouch&&height-normalChrome<target+(compact&&!widthChanged?16:0);
+   const modeChanged=compact!==next;
+   if(modeChanged||measureNormal&&next)document.body.classList.toggle('compact-touch',next);
+   compact=next;viewportWidth=width;viewportHeight=height;viewportDpr=devicePixelRatio;
+   return widthChanged||heightChanged||modeChanged||dprChanged||touchChanged?{widthChanged}:null;
+ }
  function clearTouch(){const old=pointer;pointer=null;if(old!==null&&dpad?.hasPointerCapture?.(old))try{dpad.releasePointerCapture(old)}catch{}setDirection(null);document.querySelectorAll('[data-dir]').forEach(b=>b.classList.remove('active'))}
  function pseudo(on){
   document.body.classList.toggle('pseudo-fullscreen',on);
@@ -26,12 +61,16 @@ window.XBMobileUI=(()=>{
   for(const event of ['pointerup','pointercancel','lostpointercapture'])dpad.addEventListener(event,e=>{if(e.pointerId===pointer)clearTouch()});
   for(const el of [dpad,document.getElementById('touchAction'),document.getElementById('game')])for(const event of ['contextmenu','selectstart','dragstart'])el.addEventListener(event,e=>e.preventDefault());
   const toggle=document.getElementById('fullscreenToggle');
-  toggle.hidden=!appleTouch&&!document.documentElement.requestFullscreen;
+  toggle.hidden=!touchDevice()&&!document.documentElement.requestFullscreen;
   toggle.onclick=async()=>{
-   if(appleTouch){pseudo(!document.body.classList.contains('pseudo-fullscreen'));return}
-   try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{}
+   const simulated=document.body.classList.contains('pseudo-fullscreen');
+   if(appleTouch||simulated||!document.documentElement.requestFullscreen){pseudo(!simulated);return}
+   try{
+    if(document.fullscreenElement)await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+   }catch{if(touchDevice()&&!document.fullscreenElement)pseudo(true)}
   };
-  document.body.classList.toggle('touch-device',touchDevice);
+  syncTouchLayout();
   if(appleTouch){
    const editable=target=>target?.closest?.('input,textarea,[contenteditable="true"]');
    const shell=document.querySelector('.shell');
@@ -52,7 +91,9 @@ window.XBMobileUI=(()=>{
   const notice=document.createElement('div');notice.className='rotate-notice';
   notice.textContent='端末を縦向きにしてプレイしてください。';document.body.append(notice);
   const rotate=()=>{notice.hidden=!rotateNeeded();clearTouch();document.querySelector('.shell').inert=rotateNeeded()};
-  landscape.addEventListener('change',rotate);rotate();
+  landscape.addEventListener('change',rotate);
+  coarsePointer.addEventListener('change',()=>{rotate();dispatchEvent(new Event('resize'))});
+  rotate();
 
  }
  function paginate(text,node){
@@ -70,10 +111,13 @@ window.XBMobileUI=(()=>{
   }return out.length?out:[''];
  }
  function label(){const b=document.getElementById('next');if(b)b.textContent=pages.length?'続き ▸':'次へ ▸'}
- function showDialogue(text){pageText=document.querySelector('#overlay.dialogue .dialogue-text');if(!pageText)return;pages=paginate(text,pageText);pageText.textContent=pages.shift();window.XBTextAudio?.start(pageText,pageText.textContent);label()}
+ function showDialogue(text){pageText=document.querySelector('#overlay.dialogue .dialogue-text');if(!pageText)return;pages=paginate(text,pageText);pageWidth=pageText.clientWidth;pageHeight=pageText.clientHeight;pageText.textContent=pages.shift();window.XBTextAudio?.start(pageText,pageText.textContent);label()}
  function advanceDialogue(){if(window.XBTextAudio?.finish())return true;if(!pageText?.isConnected||!pages.length)return false;pageText.textContent=pages.shift();window.XBTextAudio?.start(pageText,pageText.textContent);label();return true}
- function reflow(){if(pageText?.isConnected)showDialogue((pageText.dataset.fullText||pageText.textContent)+pages.join(''))}
- addEventListener('resize',reflow);
+ function reflowDialogue(){
+  if(pageText?.isConnected&&(pageWidth!==pageText.clientWidth||pageHeight!==pageText.clientHeight)){
+   showDialogue((pageText.dataset.fullText||pageText.textContent)+pages.join(''));
+  }
+ }
  addEventListener('blur',clearTouch);addEventListener('pagehide',clearTouch);
- return {mobile,rotateNeeded,install,clearTouch,startFullscreen,showDialogue,advanceDialogue,paginate};
+ return {mobile,rotateNeeded,install,clearTouch,startFullscreen,updateViewport,reflowDialogue,showDialogue,advanceDialogue,paginate};
 })();
