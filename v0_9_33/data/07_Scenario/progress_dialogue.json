@@ -102,7 +102,7 @@
       "requiresRegions": [
         "A",
         "B",
-        "C",
+        "E",
         "D"
       ]
     },
@@ -134,7 +134,7 @@
       "requiresRegions": [
         "A",
         "B",
-        "C",
+        "E",
         "D"
       ],
       "unlessAllCleared": [

@@ -111,7 +111,17 @@ window.XBMobileUI=(()=>{
   }return out.length?out:[''];
  }
  function label(){const b=document.getElementById('next');if(b)b.textContent=pages.length?'続き ▸':'次へ ▸'}
- function showDialogue(text){pageText=document.querySelector('#overlay.dialogue .dialogue-text');if(!pageText)return;pages=paginate(text,pageText);pageWidth=pageText.clientWidth;pageHeight=pageText.clientHeight;pageText.textContent=pages.shift();window.XBTextAudio?.start(pageText,pageText.textContent);label()}
+ function showDialogue(text){
+  pageText=document.querySelector('#overlay.dialogue .dialogue-text');
+  if(!pageText)return;
+  const card=pageText.closest('.card');
+  card.classList.remove('fit-coop-dialogue');
+  pages=paginate(text,pageText);
+  if(document.body.dataset.region==='C'&&pages.length===1)card.classList.add('fit-coop-dialogue');
+  pageText.textContent=pages.shift();
+  pageWidth=pageText.clientWidth;pageHeight=pageText.clientHeight;
+  window.XBTextAudio?.start(pageText,pageText.textContent);label()
+ }
  function advanceDialogue(){if(window.XBTextAudio?.finish())return true;if(!pageText?.isConnected||!pages.length)return false;pageText.textContent=pages.shift();window.XBTextAudio?.start(pageText,pageText.textContent);label();return true}
  function reflowDialogue(){
   if(pageText?.isConnected&&(pageWidth!==pageText.clientWidth||pageHeight!==pageText.clientHeight)){

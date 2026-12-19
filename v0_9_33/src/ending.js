@@ -1,3 +1,4 @@
+const XB_ALL_CLEAR_RUN_RATE=1.4*.75;
 window.XBEnding=class {
  constructor(api){
   Object.assign(this,api);
@@ -28,6 +29,11 @@ window.XBEnding=class {
  update(){
   const s=this.state(),c=this.camera;
   if(s.region!=='HUB')return false;
+  if(s.phase==='all-clear-arrival'){
+   const fade=document.getElementById('fade');
+   if(fade.classList.contains('active')||Number(getComputedStyle(fade).opacity)>.01)return true;
+   s.phase='explore';this.allClearHallFrame=s;this.saveAllClear();
+  }
   if(this.last!==s){this.last=s;this.inside=false;if(s.phase!=='final-film')document.body.classList.remove('ascending')}
   if(this.roll||s.phase==='final-film'||s.phase==='final-confirm')return true;
   if(!this.open&&this.unlocked&&s.phase==='explore'&&!c.active&&this.partyReady()){
@@ -51,10 +57,105 @@ window.XBEnding=class {
  }
 
  allClearReady(){
-  return ['A','B','C','D','E','G'].every(id=>this.store.value.completed[id]===true)&&
-    !this.flags['E:escapeScene']&&!this.flags.allClearScene;
+  const {completed,escaped}=this.store.value,flags=this.flags;
+  if(!escaped||!flags.staffFinished||!completed.E||!completed.G||flags['E:escapeScene']||flags.allClearScene)return false;
+  if(this.store.development&&this.testAllClearRoute==='C')return completed.C===true;
+  return flags['G:afterFirstEscape']===true&&!flags['G:beforeFirstEscape']&&!flags['G:clearOrderUnknown'];
  }
  startAllClear(){
+  if(['C','E','G'].includes(this.returnRegion))return this.startRouteAllClear(this.returnRegion);
+  // The stable arrival autosave precedes the film. Resume its original route after reload.
+  const {leader,follower}=this.state(),portal=this.hub.portals.find(p=>p.id==='G');
+  if(portal&&leader.id==='ex'&&follower.id==='bird'&&
+     Math.hypot(follower.x-portal.arrivalWorld.x,follower.y-portal.arrivalWorld.y)<1&&
+     Math.abs(leader.x-follower.x)<1&&leader.y<follower.y)return this.startRouteAllClear('G');
+  return this.startAllClearLegacy();
+ }
+ startRouteAllClear(region){
+  const s=this.state(),E=this.E,m=this.hub,c=this.camera;
+  const pair=['ex','bird'].map(id=>[s.leader,s.follower].find(p=>p.id===id));
+  const original=pair.map(p=>({x:p.x,y:p.y,dir:p.dir}));
+  const gap=this.renderer.normalFollowDistance(m);
+  // Source-map coordinates for the east cooperation entrance, west teleport entrance, and G.
+  const sideEntry=region!=='G',eastEntry=region==='C';
+  const stop=sideEntry?{x:eastEntry?1980:1080,y:885}:{x:1530,y:2265};
+  const red=sideEntry?[stop]:[{x:885,y:2265},stop];
+  const blue=sideEntry?[{x:1530,y:885},{x:1530,y:150}]:[{x:1530,y:150}];
+  const points=[{...original[1]},{...original[0]},...red,...blue];
+  const cumulative=[0];for(let i=1;i<points.length;i++)cumulative.push(cumulative.at(-1)+Math.hypot(points[i].x-points[i-1].x,points[i].y-points[i-1].y));
+  const walkEnd=cumulative[1+red.length],end=cumulative.at(-1),speed=m.tileSize/(m.movement?.stepSeconds||.1),zoom=this.renderer.cinematicZoom||1;
+  const sample=distance=>{
+   for(let i=1;i<points.length;i++)if(distance<=cumulative[i]+1e-6){const a=points[i-1],b=points[i],length=cumulative[i]-cumulative[i-1],t=length?Math.max(0,Math.min(1,(distance-cumulative[i-1])/length)):1;return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t}}
+   return {...points.at(-1)};
+  };
+  // Place Bird at the marked world-space gap by having them stop earlier on the arrival trail.
+  const dialogueGap=390,birdStop=walkEnd-dialogueGap;
+  const nearGap=Math.max(E.partyGap(m,pair[0],pair[1])*1.1,gap*.8),start=birdStop+nearGap;
+  const birdDistance=(d,running)=>running?Math.max(birdStop,d-gap):Math.min(birdStop,d-gap);
+  // Check the actual trail in both phases, including the new handhold spacing.
+  for(const [from,to,running] of [[gap,walkEnd,false],[start,end,true]]){
+   for(let d=from;d<=to+1e-6;d=Math.min(to,d+10)){
+    const a={id:'ex',...sample(d)},b={id:'bird',...sample(birdDistance(d,running))};
+    if(!E.allowed(m,a.x,a.y,'ex',true)||!E.allowed(m,b.x,b.y,'bird',true)||!E.partySeparated(m,a,b)){
+     c.record('all-clear-route-unavailable',{region,distance:d});this.allClearAttempt=s;return false;
+    }
+    if(d===to)break;
+   }
+  }
+  if(points.slice(1).some((p,i)=>!['ex','bird'].every(id=>E.segmentAllowed(m,points[i],p,id,true)))){
+   c.record('all-clear-route-unavailable',{region});this.allClearAttempt=s;return false;
+  }
+  this.allClearReturn={state:s,pair,original};
+  s.phase='final-film';s.step=null;s.autoPath=[];this.clearInput();this.stopActors();
+  this.companions.clearIdle();this.companions.endApproach();this.companions.bubbles.clear();
+  c.record('all-clear-route',{region,stop,red,blue,gap,dialogueGap,walkSpeed:speed,runSpeed:speed*XB_ALL_CLEAR_RUN_RATE});
+  let tracked=null,last=0;
+  const followCamera=dt=>{
+   const target=c.home(),blend=1-Math.exp(-6*dt);tracked??={...c.center};
+   tracked={x:tracked.x+(target.x-tracked.x)*blend,y:tracked.y+(target.y-tracked.y)*blend};c.center={...tracked};
+  };
+  const move=(distance,elapsed,running)=>{
+   const dt=Math.max(0,elapsed-last);last=elapsed;
+   pair.forEach((actor,i)=>{
+    const along=i?birdDistance(distance,running):distance;
+    const q=sample(along),dx=q.x-actor.x,dy=q.y-actor.y;
+    if(dx||dy)actor.dir=Math.abs(dx)>Math.abs(dy)?(dx>0?2:1):(dy>0?0:3);
+    E.animate(actor,dt*(running?XB_ALL_CLEAR_RUN_RATE:1),!!(dx||dy),this.C);Object.assign(actor,q);
+   });
+   followCamera(dt);
+  };
+  const beginRun=()=>{
+   const approach=walkEnd-start,seconds=approach/speed;
+   tracked=null;
+   s.phase='final-film';this.clearInput();document.body.classList.add('ascending');
+   c.record('all-clear-approach-start',{region,gap,nearGap,actors:pair.map(p=>({id:p.id,x:p.x,y:p.y}))});
+   let previous=0;
+   c.play('all-clear-'+region+'-approach',[
+    c.hold(seconds,{label:'all-clear-ex-approach',easing:'linear',onUpdate:(t,e)=>{
+     const q=sample(walkEnd-approach*t),actor=pair[0],dt=e-previous;previous=e;
+     const dx=q.x-actor.x,dy=q.y-actor.y;if(dx||dy)actor.dir=Math.abs(dx)>Math.abs(dy)?(dx>0?2:1):(dy>0?0:3);
+     E.animate(actor,dt,!!(dx||dy),this.C);Object.assign(actor,q);followCamera(dt);
+    },onEnd:()=>this.stopActors()})
+   ],()=>{
+    c.record('all-clear-approach-complete',{region,actors:pair.map(p=>({id:p.id,x:p.x,y:p.y}))});
+    pair[0].dir=eastEntry?1:2;last=0;tracked=null;
+    c.play('all-clear-'+region+'-run',[
+     c.hold((end-start)/(speed*XB_ALL_CLEAR_RUN_RATE),{label:'all-clear-run',easing:'linear',restoreFollow:true,onStart:()=>this.sound.walk(),onUpdate:(t,e)=>move(start+(end-start)*t,e,true)})
+    ],()=>{this.stopActors();this.sound.fadeExit(.9);this.showAllClear()});
+   });
+  };
+  const lines=window.XB_DATA.regions.E.exitDialogue;
+  c.play('all-clear-'+region+'-walk',[
+   c.hold((walkEnd-gap)/speed,{label:'all-clear-walk',easing:'linear',onUpdate:(t,e)=>move(gap+(walkEnd-gap)*t,e,false),onEnd:()=>this.stopActors()}),
+   c.pan(()=>c.home(),.35,{label:'all-clear-dialogue-settle',zoom,type:'return'})
+  ],()=>{
+   pair[0].dir=eastEntry?2:1;pair[1].dir=eastEntry?1:2;
+   this.stopActors();c.record('all-clear-dialogue',{region,actors:pair.map(p=>({id:p.id,x:p.x,y:p.y,dir:p.dir}))});
+   this.talk([lines[5]],()=>this.talk([lines[6]],beginRun));
+  });
+  return true;
+ }
+ startAllClearLegacy(){
   const s=this.state(),E=this.E,m=this.hub,c=this.camera;
   const pair=['ex','bird'].map(id=>[s.leader,s.follower].find(p=>p.id===id));
   const original=pair.map(p=>({x:p.x,y:p.y,dir:p.dir}));
@@ -82,7 +183,7 @@ window.XBEnding=class {
    }
    const dx=q.x-actor.x,dy=q.y-actor.y;
    if(dx||dy)actor.dir=Math.abs(dx)>Math.abs(dy)?(dx>0?2:1):(dy>0?0:3);
-   E.animate(actor,Math.max(0,elapsed-(actor.filmTime||0))*(running?1.4:1),!!(dx||dy),this.C);
+   E.animate(actor,Math.max(0,elapsed-(actor.filmTime||0))*(running?XB_ALL_CLEAR_RUN_RATE:1),!!(dx||dy),this.C);
    actor.filmTime=elapsed;Object.assign(actor,q);
    c.center={x:(pair[0].x+pair[1].x)/2,y:(pair[0].y+pair[1].y)/2};
   };
@@ -104,7 +205,7 @@ window.XBEnding=class {
   return true;
  }
  runAllClear(pair,ready,top,move,speed){
-  const c=this.camera,s=this.state(),duration=(ready[0].y-top[0].y)/(speed*1.4);
+  const c=this.camera,s=this.state(),duration=(ready[0].y-top[0].y)/(speed*XB_ALL_CLEAR_RUN_RATE);
   s.phase='final-film';this.clearInput();document.body.classList.add('ascending');
   c.play('all-clear-stairs',[
    c.hold(duration,{easing:'linear',onStart:()=>{pair.forEach(p=>p.filmTime=0);this.sound.walk()},

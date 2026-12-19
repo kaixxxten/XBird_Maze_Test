@@ -3,7 +3,7 @@
   'use strict';
   const D=await window.XB_SOURCE_READY,E=window.XBEngine,C=D.characters;
   // Optional developer comparison links; defaults remain in characters.json.
-  document.body.dataset.buildVersion=D.manifest.version;document.title='X鳥迷宮 v'+D.manifest.version+'｜ふたり、迷宮。';document.querySelectorAll('[data-build-version]:not(body),.version').forEach(el=>el.textContent='v'+D.manifest.version);
+  document.body.dataset.buildVersion=D.manifest.version;document.title='X鳥迷宮 v'+D.manifest.version+'｜ふたり、迷宮。';document.querySelectorAll('[data-build-version]:not(body)').forEach(el=>el.textContent='v'+D.manifest.version);
   const development=false;
   let m=D.regions.HUB,progress={},T=m.tileSize,selectedLeader=D.events.initialLeader,maskOn=true;
   const $=id=>document.getElementById(id),overlay=$('overlay');
@@ -75,6 +75,7 @@
   const log=[],debugTrace=[];
   function record(event,detail={}){log.push({event,time:performance.now(),...detail});if(log.length>500)log.shift()}
   const camera=renderer.cameraDirector=new XBCamera({renderer,state:()=>state,record,config:D.camera});
+  const screenWake=new XBScreenWake(camera.settings.preventSleep);
   camera.onLock=()=>{if(state){cancelContactStep(true);clearInput();stopActors();companions?.clearIdle()}};camera.onUnlock=()=>{clearInput();$('cameraSkip').hidden=true};
   $('cameraSkip').onclick=()=>camera.skip();
   const sound=new XBSound(record,D.sounds);progressView.sound=sound;addEventListener('pointerdown',()=>sound.unlock(true),{passive:true});addEventListener('keydown',()=>sound.unlock(true));
@@ -184,7 +185,7 @@
     return travel('HUB',center?null:p?.arrival,center?null:p?.followerArrival);
   }
   function titleScreen(){
-    show('<div class="card title-card"><h2>ふたり、迷宮。</h2><p class="subtitle">八つの通路。その先には？<br>大広間から、迷宮 A・B・C・D を探索しよう。</p><button class="primary" id="start">探索をはじめる</button><p class="title-note">方向キー / WASD ・ スマートフォンは方向ボタン<br>非公式ファンゲーム / Prototype v'+D.manifest.version+'</p><span class="title-sound-note">♪ サウンドON推奨</span></div>','title');
+    show('<div class="card title-card"><h2>ふたり、迷宮。</h2><p class="subtitle">八つの通路。その先には？<br>大広間から、迷宮 A・B・C・D を探索しよう。</p><button class="primary" id="start">探索をはじめる</button><p class="title-note">方向キー / WASD ・ スマートフォンは方向ボタン</p><span class="title-sound-note">♪ サウンドON推奨</span></div>','title');
     $('start').onclick=async()=>{XBMobileUI.startFullscreen();if(await resumeAuto())return;syncVisibility();if(cooperation?.shouldResume()){close();enterRegion('C',null,null,{resume:true});return}if(dungeon?.shouldResume()){close();enterRegion('D',null,null,{resume:true});record('D-continue');return}close();state.phase='explore';record('start');const intro=()=>talk(D.dialogue.intro,()=>{state.phase='explore';area(m.name)});if(XBMobileUI.mobile()&&!persistent.value.worldProgress.mobileIntroDone){camera.setPlayerZoom(2);camera.zoom=1;camera.play('mobile-hall-intro',[camera.place({x:1500,y:1500},1,.01),camera.hold(.7),camera.focus(()=>camera.home(),2,1.2,{label:'mobile-intro-zoom'})],()=>{persistent.value.worldProgress.mobileIntroDone=true;persistent.commit();intro()});camera.zoom=1;state.phase='intro-camera'}else intro()};
   }
   function area(text){$('areaTag').firstChild.textContent=text+' ';$('areaTag').classList.add('show');later(()=>$('areaTag').classList.remove('show'),2500,true)}
@@ -208,7 +209,7 @@
   function syncCommunication(){if(!state)return;const speaker=state.phase==='dialogue'?state.speaker||null:state.phase==='explore'?companions?.speakingActor()||null:null,target=speaker||state.follower.id,key=[state.phase,speaker,state.leader.id,state.follower.id].join(':');if(key===communicationKey)return;communicationKey=key;document.body.dataset.speaker=speaker||'';
 
     for(const button of [$('interactButton'),$('touchAction'),$('next')].filter(Boolean)){button.dataset.actor=target;button.dataset.speaker=speaker||'';button.classList.remove('is-speaking');}
-    $('interactionLabel').textContent=state.phase==='dialogue'?'次へ Space':'会話 Space';
+    $('interactionLabel').textContent=state.phase==='dialogue'?'次へ':'会話';
     document.querySelectorAll('.portrait.is-speaking').forEach(p=>p.classList.remove('is-speaking'));
   }
   function updateLeaderControl(){
@@ -415,7 +416,9 @@
     const leadTo={...to},leadPath=[leadFrom],gridFrom=E.center(from);
     if(!dest.world&&Math.abs(leadFrom.x-leadTo.x)>1e-7&&Math.abs(leadFrom.y-leadTo.y)>1e-7)leadPath.push(gridFrom);
     leadPath.push(leadTo);
-    for(let i=1;i<leadPath.length;i++)for(const actor of [state.leader,state.follower])
+    // During the second-room split the other actor never walks this path.
+    const routeActors=cooperation.active()&&cooperation.splitActive&&cooperation.saved.room===2?[state.leader]:[state.leader,state.follower];
+    for(let i=1;i<leadPath.length;i++)for(const actor of routeActors)
       if(!E.segmentAllowed(m,leadPath[i-1],leadPath[i],actor.id,state.gateOpen))return false;
     if(cooperation?.holdsIdleFollow()){cooperation.completionStanceHeld=false;resetTrail()}
     const distance=leadPath.slice(1).reduce((n,p,i)=>n+Math.hypot(p.x-leadPath[i].x,p.y-leadPath[i].y),0);
@@ -667,14 +670,13 @@
   document.addEventListener('pointerdown',()=>{if(backgroundPaused&&!document.hidden)syncVisibility();companions.activity()},{passive:true});
   $('interactButton').onclick=()=>{companions.activity();action()};
   function confirmRestart(newRun=false){if(camera.active||!['title','explore','clear'].includes(state.phase))return;const back=state.phase;cancelContactStep(true);state.phase='new-game-confirm';show(card('<h2>はじめから</h2><p>現在の進行状況が失われます。<br>本当にはじめからやり直しますか？</p><div class="options"><button id="cancelNewGame">キャンセル</button><button id="confirmNewGame">はじめから</button></div>'),'info');$('cancelNewGame').onclick=()=>{close();state.phase=back;if(back==='title')titleScreen();if(back==='clear')showClear()};$('confirmNewGame').onclick=()=>{if(newRun){try{localStorage.removeItem(autoKey)}catch{}persistent.startNewRun();dungeon.onNewRun();cooperation.onNewRun();treasures.effects.clear();treasures.noticed.clear()}reset(newRun);record(newRun?'new-game':'restart')};}
-  $('restart').onclick=()=>{
+  function restartFromCurrentProgress(){
     if(camera.active||!['title','explore','clear'].includes(state.phase)){
       if(window.confirm('現在の進行記録から再開しますか？'))location.reload();
       return;
     }
     confirmRestart(false);
-  };
-  $('newGame').onclick=()=>confirmRestart(true);
+  }
   $('leaderSwitch').onclick=switchLeader;
   $('maskToggle').onclick=()=>{
     companions.activity();
@@ -702,10 +704,15 @@
     $('closeInfo').onclick=()=>{const back=infoReturn&&infoReturn!=='info'?infoReturn:'explore';infoReturn=null;state.phase=back;close();$('game').focus({preventScroll:true});if(back==='title')titleScreen();if(back==='clear')showClear()};
   }
   $('help').onclick=()=>info();$('credits').onclick=()=>info(true);
-  function featurePanel(html){if(camera.active||(state.phase.startsWith('d-')||state.phase.startsWith('c-'))||['transition','fade','quiz','g-code','dialogue','choice','new-game-confirm','loading','load-error'].includes(state.phase))return false;if(state.phase!=='info')infoReturn=state.phase;state.phase='info';show(card(html+'<button class="next" id="closeFeatures">閉じる ▸</button>'),'info');$('closeFeatures').onclick=()=>{const back=infoReturn&&infoReturn!=='info'?infoReturn:'explore';infoReturn=null;state.phase=back;close();$('game').focus({preventScroll:true});if(back==='title')titleScreen();if(back==='clear')showClear()};return true}
+  function featurePanel(html){if(camera.active||(state.phase.startsWith('d-')||state.phase.startsWith('c-'))||['transition','fade','quiz','g-code','dialogue','choice','new-game-confirm','loading','load-error'].includes(state.phase))return false;if(state.phase!=='info')infoReturn=state.phase;state.phase='info';show(card(html+'<button class="next" id="closeFeatures">閉じる ▸</button>'),'info');$('closeFeatures').onclick=closeFeaturePanel;return true}
+  function closeFeaturePanel(){const back=infoReturn&&infoReturn!=='info'?infoReturn:'explore';infoReturn=null;state.phase=back;close();$('game').focus({preventScroll:true});if(back==='title')titleScreen();if(back==='clear')showClear()}
   $('settings').onclick=()=>{
-    if(featurePanel('<div class="settings-content">'+camera.panel()+sound.panel()+'</div>')){
+    const commands='<div class="settings-actions"><button id="restart">はじめから</button><button id="newGame">新しいゲーム</button></div>';
+    if(featurePanel('<div class="settings-content">'+camera.panel(screenWake.panel())+sound.panel()+commands+'</div>')){
+      $('restart').onclick=()=>{closeFeaturePanel();restartFromCurrentProgress()};
+      $('newGame').onclick=()=>{closeFeaturePanel();confirmRestart(true)};
       camera.bindPanel();$('generalPrompts').closest('label').style.display='none';sound.bindPanel();
+      screenWake.bindPanel(preventSleep=>camera.configure({...camera.settings,preventSleep}));
     }
   };
   document.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.disabled&&!b.dataset.sfx&&!b.hasAttribute('data-answer')&&!['next','touchAction','interactButton'].includes(b.id))sound.play('confirm')},{capture:true});

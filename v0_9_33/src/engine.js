@@ -1,5 +1,6 @@
 /* v0.3: image-pixel world coordinates, independent footprints and classified sources. */
 function createXBEngine(){
+ const DESKTOP_VIEW_WIDTH=768;
  let active=null;const size=m=>(m||active)?.tileSize||32;
  const center=(p,m)=>({x:(p.x+.5)*size(m),y:(p.y+.5)*size(m)}),tile=(p,m)=>({x:Math.floor(p.x/size(m)),y:Math.floor(p.y/size(m))}),key=p=>p.x+','+p.y;
  function contains(s,x,y){
@@ -112,7 +113,11 @@ function createXBEngine(){
    for(const [lo,hi] of ranges){
     const end=Math.min(m.width-1,Math.floor(hi/t-.5));
     for(let x=Math.max(0,Math.ceil(lo/t-.5));x<=end;x++){
-     const p=center({x,y},m);if(allowed(m,p.x,p.y))row[x]='.';
+     const p=center({x,y},m);
+     // Room 2 lets one actor cross on their own. The generic navigation foot
+     // can be wider than that actor, so keep cells valid for either actor.
+     const splitFloor=m.id==='C'&&p.y>=1410&&p.y<3090;
+     if(allowed(m,p.x,p.y)||splitFloor&&(allowed(m,p.x,p.y,'ex')||allowed(m,p.x,p.y,'bird')))row[x]='.';
     }
    }
    m.rows.push(row.join(''));
@@ -314,8 +319,24 @@ function createXBEngine(){
    try{for(let y=b.y;y<b.y+b.height;y+=1024)for(let x=b.x;x<b.x+b.width;x+=1024){const width=Math.min(1024,b.x+b.width-x),height=Math.min(1024,b.y+b.height-y);if(width<=0||height<=0)continue;
      // Snapshot a bounded canvas, avoiding repeated full PNG decoding for each tile.
      c.clearRect(0,0,width,height);c.drawImage(im,x,y,width,height,0,0,width,height);
-     if(sparse){const a=c.getImageData(0,0,width,height).data;let occupied=false;for(let i=3;i<a.length;i+=4)if(a[i]){occupied=true;break}if(!occupied)continue}
-     tiles.push({x,y,width,height,source:await createImageBitmap(canvas,0,0,width,height)});
+     let left=0,top=0,right=width,bottom=height;
+     if(sparse){
+      const a=c.getImageData(0,0,width,height).data;
+      if(key==='scenery-D-lamps'){
+       // The lamp layer is mostly transparent. Keep the exact occupied pixels
+       // and their world origin so zooming does not composite empty texels.
+       left=width;top=height;right=bottom=0;
+       for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(a[(y*width+x)*4+3]){
+        left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x+1);bottom=Math.max(bottom,y+1);
+       }
+       if(right<=left||bottom<=top)continue;
+      }else{
+       let occupied=false;for(let i=3;i<a.length;i+=4)if(a[i]){occupied=true;break}
+       if(!occupied)continue;
+      }
+     }
+     const w=right-left,h=bottom-top;
+     tiles.push({x:x+left,y:y+top,width:w,height:h,source:await createImageBitmap(canvas,left,top,w,h)});
     }images[key]={width:im.width,height:im.height,worldTiles:tiles};
    }catch{for(const tile of tiles)tile.source.close();/* Original image remains a safe fallback. */}onProgress(++prepared,specs.size,key);
   }canvas.width=canvas.height=1;
@@ -330,7 +351,7 @@ function createXBEngine(){
   constructor(canvas,m,images,config){this.canvas=canvas;this.ctx=canvas.getContext('2d');this.images=images;this.config=config;this.debug=false;this.camera={x:0,y:0};this.viewScale=1;this.layerCache=new Map();this.quizFloorCache=new Map();this.setRegion(m);this.surfaceObserver=new ResizeObserver(()=>this.syncSurface());this.surfaceObserver.observe(canvas.parentElement)}
   setRegion(m){this.cameraDirector?.cancel(true);this.followCamera=null;active=m;prepareMap(m);warmNavigation(m);this.map=m;this.cameraSnap=true;this.layerCache.clear();this.walls=getWalls(m);document.body.dataset.region=m.id;this.resize()}
   resize(){const mobile=innerWidth<=700||matchMedia('(pointer:coarse)').matches,land=mobile&&innerWidth>innerHeight;
-   this.logicalWidth=this.map.render.fullView?800:land?640:mobile?384:768;
+   this.logicalWidth=this.map.render.fullView?800:land?640:mobile?384:DESKTOP_VIEW_WIDTH;
    this.logicalHeight=this.map.render.fullView?800:land?360:mobile?416:512;
    if(this.map.render.worldViewWidth){this.logicalWidth=this.map.render.worldViewWidth;this.logicalHeight=this.map.render.worldViewHeight||this.map.render.worldViewWidth}
    document.documentElement.style.setProperty('--game-aspect',this.logicalWidth/this.logicalHeight);
@@ -358,7 +379,13 @@ function createXBEngine(){
    // Preserve the authored normal-view pixel calibration, then apply the same
    // continuous camera zoom as the floor. Never quantize each zoomed sprite.
    const zoom=map===this.map&&Math.abs(scale-this.viewScale)<1e-8?(this.cinematicZoom||1):1,base=requested/zoom;
-   const s=this.config.rendering.integerPixels?Math.max(1,Math.round(base)):base;
+    let s=this.config.rendering.integerPixels?Math.max(1,Math.round(base)):base;
+    // C (teleport) and G refer to the hall's sprite proportions. Calibrate the
+    // integer artwork against the desktop view, then scale it with the map.
+    if(this.config.rendering.integerPixels&&(map.id==='E'||map.id==='G')&&reference.id==='HUB'&&this.cameraDirector?.isMobile()){
+     const desktopBase=displayScale*(reference.render.actorScale||1)*multiplier*DESKTOP_VIEW_WIDTH/reference.worldWidth;
+     s=Math.max(1,Math.round(desktopBase))*base/desktopBase;
+    }
    const pose=this.poseSprite(p);return {scale:s*zoom,requestedScale:requested,width:Math.round((pose?.frameWidth??C.frameWidth)*s)*zoom,height:Math.round((pose?.frameHeight??C.frameHeight)*s)*zoom,foot:Math.round((pose?.footOffset??C.footOffset)*s)*zoom};
   }
   normalFollowDistance(map=this.map){const factor=window.XB_DATA.events.partySpacing.followDistanceFactor??1;return 1.125*Math.max(partyGap(map,{id:'bird'},{id:'ex'})*1.4,this.followDistance(map)*factor)}
