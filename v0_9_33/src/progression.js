@@ -36,10 +36,10 @@ window.XBProgress=(()=>{
   }
 
   class Store{
-  constructor(data,dev=false){this.data=data;this.key=data.achievements.storageKey+(dev?'.development':'');this.development=dev;this.worldKey=this.key+'.world.v1';this.dungeonKey=this.key+'.dungeon-D.v1';this.gOutcomeKey=this.key+'.g-outcome.v1';this.listeners=[];this.notifiers=[];this.storageAvailable=true;
+  constructor(data,dev=false){this.data=data;this.key=data.achievements.storageKey+(dev?'.development':'');this.development=dev;this.unlockKey=this.key+'.unlocked.v1';this.durableUnlocks={};this.worldKey=this.key+'.world.v1';this.dungeonKey=this.key+'.dungeon-D.v1';this.gOutcomeKey=this.key+'.g-outcome.v1';this.listeners=[];this.notifiers=[];this.storageAvailable=true;
    let saved=null;try{saved=JSON.parse(localStorage.getItem(this.key)||'null');const world=JSON.parse(localStorage.getItem(this.worldKey)||'null');if(world)saved={...saved,worldProgress:world};const dungeon=JSON.parse(localStorage.getItem(this.dungeonKey)||'null');if(dungeon)saved={...saved,worldProgress:{...saved?.worldProgress,dungeonD:dungeon}}}catch{this.storageAvailable=false}this.value=this.sanitize(saved);this.commit(false);
   }
-  sanitize(raw){const ids=this.data.exploration.regionIds,defs=this.data.achievements.achievements,valid=this.data.achievements.behaviorIds,r=raw&&typeof raw==='object'?raw:{};
+  sanitize(raw){const ids=this.data.exploration.regionIds,valid=this.data.achievements.behaviorIds,r=raw&&typeof raw==='object'?raw:{};
    const counters={};for(const id of ['rescues','wakes','exWrongStreak','unmaskedClears','escapes','intuitionRescues','hiddenEndings'])counters[id]=integer(r.counters?.[id]);
    const world=this.sanitizeWorld(r.worldProgress),flags=world.playedEvents;
    if(this.data.exploration.finalExit.enabled&&!r.worldProgress?.playedEvents?.['v52:layout']){
@@ -53,7 +53,7 @@ window.XBProgress=(()=>{
     if(outcome==='before')flags['G:beforeFirstEscape']=true;
     if(outcome==='unknown')flags['G:clearOrderUnknown']=true;
    }
-   return {schema:1,worldProgress:world,readDialogues:Object.fromEntries((this.data.progressDialogue?.stages||[]).filter(d=>r.readDialogues?.[d.id]===true).map(d=>[d.id,true])),completed:Object.fromEntries(ids.filter(id=>r.completed?.[id]===true).map(id=>[id,true])),counters,seenBehaviors:[...new Set((Array.isArray(r.seenBehaviors)?r.seenBehaviors:[]).filter(id=>valid.includes(id)))],unlocked:Object.fromEntries(defs.filter(a=>typeof r.unlocked?.[a.id]==='string').map(a=>[a.id,r.unlocked[a.id]])),escaped:r.escaped===true,collapsed:typeof r.collapsed==='boolean'?r.collapsed:null};
+   return {schema:1,worldProgress:world,readDialogues:Object.fromEntries((this.data.progressDialogue?.stages||[]).filter(d=>r.readDialogues?.[d.id]===true).map(d=>[d.id,true])),completed:Object.fromEntries(ids.filter(id=>r.completed?.[id]===true).map(id=>[id,true])),counters,seenBehaviors:[...new Set((Array.isArray(r.seenBehaviors)?r.seenBehaviors:[]).filter(id=>valid.includes(id)))],unlocked:this.sanitizeUnlocks(r.unlocked),escaped:r.escaped===true,collapsed:typeof r.collapsed==='boolean'?r.collapsed:null};
   }
   sanitizeWorld(raw){const r=raw&&typeof raw==='object'?raw:{},flags=value=>Object.fromEntries(Object.entries(value||{}).filter(([k,v])=>v===true&&/^[A-Za-z0-9_.:-]{1,120}$/.test(k))),items=Object.fromEntries(Object.keys(this.data.treasures?.items||{}).map(k=>[k,integer(r.items?.[k])])),playedEvents=flags(r.playedEvents),pendingEvents=flags(r.pendingEvents);playedEvents['v52:layout']=true;for(const [id,item]of Object.entries(this.data.treasures?.items||{})){const e=item.thresholdEvent;if(e&&items[id]>=e.count&&!playedEvents[e.id])pendingEvents[e.id]=true}for(const id of Object.keys(playedEvents))delete pendingEvents[id];return {mazeEProgress:{player:integer(r.mazeEProgress?.player),npc:integer(r.mazeEProgress?.npc),pending:r.mazeEProgress?.pending===true,watched:r.mazeEProgress?.watched===true,trophy:r.mazeEProgress?.trophy===true},mazeG:XBMazeG.restore(r.mazeG),mobileIntroDone:r.mobileIntroDone===true,cooperationC:cooperationState(r.cooperationC),dungeonD:dungeonState(this.data,r.dungeonD),solvedPuzzles:flags(r.solvedPuzzles),gates:flags(r.gates),openedChests:flags(r.openedChests),items,playedEvents,pendingEvents,testSequence:integer(r.testSequence)}}
   readGOutcomes(){
@@ -99,6 +99,17 @@ window.XBProgress=(()=>{
   readDialogue(id){if(!(this.data.progressDialogue?.stages||[]).some(d=>d.id===id)||this.value.readDialogues[id])return;this.value.readDialogues[id]=true;this.commit()}
   subscribe(fn){this.listeners.push(fn)}
   onUnlock(fn){this.notifiers.push(fn)}
+  sanitizeUnlocks(raw){
+   return Object.fromEntries(this.data.achievements.achievements.filter(a=>typeof raw?.[a.id]==='string').map(a=>[a.id,raw[a.id]]));
+  }
+  syncUnlocks(){
+   // The separate record is authoritative for trophies, regardless of the loaded slot.
+   let stored={};
+   try{stored=this.sanitizeUnlocks(JSON.parse(localStorage.getItem(this.unlockKey)||'null'))}catch{}
+   this.durableUnlocks={...this.value.unlocked,...this.durableUnlocks,...stored};
+   this.value.unlocked={...this.durableUnlocks};
+   return stored;
+  }
   eventAchievement(counter){
    const w=this.value.worldProgress;
    if(counter==='teleportAddict')return w.playedEvents['E:teleportAddict']?1:0;
@@ -111,8 +122,10 @@ window.XBProgress=(()=>{
    if(counter==='constructionBoth')return w.playedEvents['construction:F:complete']&&w.playedEvents['construction:H:complete']?1:0;
    return this.value.counters[counter]||0;
   }
-  commit(notify=true){const newly=[];for(const a of this.data.achievements.achievements){const c=a.condition,n=c.counter==='taiyaki'?XBMazeG.ids.filter(id=>this.value.worldProgress.mazeG.caught[id]).length:c.counter==='behaviors'?this.value.seenBehaviors.length:this.eventAchievement(c.counter);if(a.enabled&&!this.value.unlocked[a.id]&&n>=c.atLeast){this.value.unlocked[a.id]=new Date().toISOString();newly.push(a)}}
-   try{if(this.value.worldProgress.dungeonD)localStorage.setItem(this.dungeonKey,JSON.stringify(this.value.worldProgress.dungeonD));localStorage.setItem(this.worldKey,JSON.stringify(this.value.worldProgress));localStorage.setItem(this.key,JSON.stringify(this.value));this.rememberGOutcome();this.storageAvailable=true}catch{this.storageAvailable=false}
+  commit(notify=true){const stored=this.syncUnlocks(),newly=[];for(const a of this.data.achievements.achievements){const c=a.condition,n=c.counter==='taiyaki'?XBMazeG.ids.filter(id=>this.value.worldProgress.mazeG.caught[id]).length:c.counter==='behaviors'?this.value.seenBehaviors.length:this.eventAchievement(c.counter);if(a.enabled&&!this.value.unlocked[a.id]&&n>=c.atLeast){this.value.unlocked[a.id]=new Date().toISOString();newly.push(a)}}
+   this.durableUnlocks={...this.value.unlocked};
+   try{if(Object.keys(this.durableUnlocks).some(id=>stored[id]!==this.durableUnlocks[id]))localStorage.setItem(this.unlockKey,JSON.stringify(this.durableUnlocks));
+   if(this.value.worldProgress.dungeonD)localStorage.setItem(this.dungeonKey,JSON.stringify(this.value.worldProgress.dungeonD));localStorage.setItem(this.worldKey,JSON.stringify(this.value.worldProgress));localStorage.setItem(this.key,JSON.stringify(this.value));this.rememberGOutcome();this.storageAvailable=true}catch{this.storageAvailable=false}
    for(const fn of this.listeners)fn(this.snapshot());if(notify)for(const a of newly)for(const fn of this.notifiers)fn(a);return newly;
   }
   seeBehavior(id){if(!this.data.achievements.behaviorIds.includes(id)||this.value.seenBehaviors.includes(id))return;this.value.seenBehaviors.push(id);this.commit()}
@@ -130,7 +143,7 @@ window.XBProgress=(()=>{
   escape(){if(!this.snapshot().finalUnlocked||this.value.escaped)return false;this.value.escaped=true;this.value.counters.escapes++;this.commit();return true}
   ending(){if(!this.snapshot().hiddenEndingUnlocked||this.value.counters.hiddenEndings)return false;this.value.counters.hiddenEndings++;this.commit();return true}
   collapse(value){if(this.value.collapsed===value)return;this.value.collapsed=value;this.commit()}
-  grantForTest(id){const a=this.data.achievements.achievements.find(a=>a.id===id);if(!a||this.value.unlocked[id])return false;this.value.unlocked[id]=new Date().toISOString();this.commit();for(const fn of this.notifiers)fn(a);return true}
+  grantForTest(id){this.syncUnlocks();const a=this.data.achievements.achievements.find(a=>a.id===id);if(!a||this.value.unlocked[id])return false;this.value.unlocked[id]=new Date().toISOString();this.commit();for(const fn of this.notifiers)fn(a);return true}
  }
  class View{
   constructor(store,renderer){this.store=store;this.renderer=renderer;this.queue=[];this.notifying=false;this.markerKey='';this.uiKey='';

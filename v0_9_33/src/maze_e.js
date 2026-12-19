@@ -162,63 +162,13 @@ window.XBMazeE=class {
   const s=this.state(),lines=this.map().exitDialogue;
   this.lock('e-escape-dialogue');
   this.camera.record('E-escape-start',{sushi:!!this.store.value.worldProgress.openedChests['E:sushi']});
-  const shared=this.store.value.completed.G&&!this.done('escapeScene');
-  this.talk(lines.slice(0,shared?6:5),()=>{
+  this.talk(lines.slice(0,5),()=>{
    this.companions.bubbles.delete('bird');
-   if(shared)this.runExit(lines[6],()=>{this.completeExit();this.returnToHall()});
-   else{this.completeExit();this.returnToHall()}
+   this.completeExit();this.showClear();
   },{
    onLine:index=>{if(index===4)this.companions.say('bird','？','reaction',Infinity);else this.companions.bubbles.delete('bird')}
   });
   return true;
- }
- finishSharedG(done){
-  if(!this.done('sharedPending')||this.done('escapeScene')){done();return}
-  const lines=window.XB_DATA.regions.E.exitDialogue;
-  this.talk([lines[5]],()=>this.runExit(lines[6],done));
- }
- runExit(cry,done){
-  const E=window.XBEngine,m=this.map(),s=this.state(),c=this.camera,pair=['ex','bird'].map(id=>[s.leader,s.follower].find(p=>p.id===id));
-  const north=m.id==='G';
-  const ready=north?[{x:375,y:165},{x:450,y:240}]:[{x:225,y:1320},{x:330,y:1395}],top=north?[{x:375,y:45},{x:450,y:105}]:[{x:45,y:1350},{x:135,y:1380}];
-  const plan=(actor,target)=>{
-   const path=E.worldRoute(m,actor,[target],s.gateOpen,[actor.id],{allowLinks:false});
-   return path.length?[{x:actor.x,y:actor.y},...path.map(p=>p.world)]:null;
-  };
-  const align=pair.map((p,i)=>plan(p,ready[i]));
-  const run=ready.map((p,i)=>E.segmentAllowed(m,p,top[i],pair[i].id,true)?[p,top[i]]:null);
-  if(align.some(p=>!p)||run.some(p=>!p)){this.camera.record('E-escape-route-unavailable');this.resume();return}
-  const position=(points,t)=>{
-   const lengths=points.slice(1).map((p,i)=>Math.hypot(p.x-points[i].x,p.y-points[i].y)),distance=lengths.reduce((a,b)=>a+b,0)*t;
-   let left=distance;
-   for(let i=0;i<lengths.length;i++){
-    if(left<=lengths[i]||i===lengths.length-1){const f=lengths[i]?Math.min(1,left/lengths[i]):1;return {x:points[i].x+(points[i+1].x-points[i].x)*f,y:points[i].y+(points[i+1].y-points[i].y)*f}}
-    left-=lengths[i];
-   }
-   return points.at(-1);
-  };
-  let previous=0;
-  const move=(paths,t,elapsed)=>{
-   const dt=Math.max(0,elapsed-previous);previous=elapsed;
-   pair.forEach((p,i)=>{const q=position(paths[i],t),dx=q.x-p.x,dy=q.y-p.y;if(dx||dy)p.dir=Math.abs(dx)>Math.abs(dy)?(dx>0?2:1):(dy>0?0:3);Object.assign(p,q);E.animate(p,dt*1.8,!!(dx||dy),window.XB_DATA.characters)});
-   c.center={x:(pair[0].x+pair[1].x)/2,y:(pair[0].y+pair[1].y)/2};
-  };
-  pair.forEach(p=>{delete p.pose;delete p.poseTimeMs;p.dir=north?3:1});
-  this.talk([cry],()=>{s.phase='e-escape-run'});
-  c.play('E-escape-run',[
-   c.hold(.55,{label:'E-escape-pair',onUpdate:(t,elapsed)=>move(align,t,elapsed)}),
-   c.hold(.6,{label:'E-escape-sprint',onStart:()=>{previous=0},onUpdate:(t,elapsed)=>move(run,t*.4,elapsed)}),
-   c.shade(1,.9,{label:'E-escape-fade',onUpdate:(t,elapsed)=>move(run,.4+t*.6,.6+elapsed)}),
-   c.hold(1.35,{label:'E-escape-cry',onEnd:()=>{
-    const fade=document.getElementById('fade');fade.style.transition='none';fade.classList.add('active');
-    void fade.offsetWidth;fade.style.removeProperty('transition');
-   }})
-  ],()=>{
-   if(s.phase==='dialogue')this.finishDialogue();
-   this.companions.bubbles.clear();delete this.flags['E:sharedPending'];this.mark('escapeScene');
-   if(north)document.getElementById('fade').classList.remove('active');
-   done();
-  });
  }
  actorSink(actor){
   const cfg=window.XB_DATA.cooperationC,plates=[{id:'switch_01',gate:'gate1',x:748,y:456},{id:'switch_02',gate:'gate3',x:2247,y:444}];

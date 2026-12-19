@@ -124,9 +124,9 @@ body[data-region=A] .overlay.open ~ #behaviorReadout,body[data-region=A] .overla
 }
 
 #loadingScreen[hidden]{display:none}#loadingScreen .loading-track[hidden]{display:none}#loadingPercent:empty{display:none}.camera-controls [hidden]{display:none}
-#interactButton.coop-ready,#touchAction.coop-ready{border-color:#ffe596;background:#534327;color:#fff5c7;box-shadow:0 0 9px #ffdb79b8;animation:coop-ready 1.6s ease-in-out infinite alternate}
+#interactButton.coop-ready,#touchAction.coop-ready,#leaderSwitch.coop-ready{border-color:#ffe596;background:#534327;color:#fff5c7;box-shadow:0 0 9px #ffdb79b8;animation:coop-ready 1.6s ease-in-out infinite alternate}
 @keyframes coop-ready{to{box-shadow:0 0 16px #ffd66f, inset 0 0 8px #ffcb5c66}}
-@media(prefers-reduced-motion:reduce){#interactButton.coop-ready,#touchAction.coop-ready{animation:none}}
+@media(prefers-reduced-motion:reduce){#interactButton.coop-ready,#touchAction.coop-ready,#leaderSwitch.coop-ready{animation:none}}
 .speech-bubble.remote-line{border-color:#d7b878;max-width:75%;z-index:4}
 .speech-bubble.remote-line::after{display:none}
 
@@ -337,13 +337,3 @@ body.compact-touch #overlay:is(.dialogue,.shared-dialogue) .card{height:min(154p
 body.compact-touch #overlay:not(.dialogue,.shared-dialogue,.g-code) .card{max-height:100%;overflow:auto}
 body.compact-touch .settings-content{max-height:none;overflow:visible}
 body.compact-touch .records-dialog{position:fixed;inset:max(5px,env(safe-area-inset-top)) 0 auto;margin:0 auto;max-height:calc(var(--visual-height,100vh) - max(5px,env(safe-area-inset-top)) - max(5px,env(safe-area-inset-bottom)))}
-
-/* Internal C is the cooperation maze at hall entrance E. Grow only its touch dialogs. */
-body.touch-device[data-region=C] #overlay.dialogue .card.fit-coop-dialogue,
-body.touch-device[data-region=C] #overlay.shared-dialogue .card:has(#coopHold){
- height:auto;min-height:0;max-height:min(154px,100%)
-}
-body.touch-device[data-region=C] #overlay.dialogue .card.fit-coop-dialogue{
- grid-template-rows:auto minmax(0,max-content) auto;
- padding-block:7px
-}

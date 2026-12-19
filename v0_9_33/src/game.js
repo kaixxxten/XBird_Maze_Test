@@ -215,10 +215,12 @@
   function updateLeaderControl(){
     const button=$('leaderSwitch');if(!button)return;
     const enabled=(m.id==='HUB'||m.id==='E'||!state.chosen||cooperation?.permitsSwitch())&&state.phase==='explore'&&(!companions?.blocksParty()||cooperation?.permitsSwitch())&&!dungeon?.locksLeader()&&!cooperation?.locksLeader();
-    const key=[m.id,state.leader.id,state.follower.id,enabled,!!partyIndependent(),!!companions?.isHeld()].join(':');
+    const hint=enabled&&!!cooperation?.memorySwitchHint();
+    const key=[m.id,state.leader.id,state.follower.id,enabled,!!partyIndependent(),!!companions?.isHeld(),hint].join(':');
     if(key===lastLeaderControlKey)return;
     lastLeaderControlKey=key;
     button.disabled=!enabled;
+    button.classList.toggle('coop-ready',hint);
     const label=enabled?'先頭を交代。現在：'+C.characters[state.leader.id].name:'先頭固定：'+C.characters[state.leader.id].name;
     if(button.getAttribute('aria-label')!==label)button.setAttribute('aria-label',label);
     const status=companions?.isHeld()?'待機中':companions?.detached?'離隊中':enabled?'交代':'固定';if($('leaderStatus').textContent!==status)$('leaderStatus').textContent=status;
@@ -700,14 +702,14 @@
     if(state.phase!=='info')infoReturn=state.phase;state.phase='info';
     show(card('<p class="label">'+(credits?'CREDITS':'HOW TO PLAY')+'</p><div class="info-text">'+(credits?
       creditsContent():
-      '<p>'+(XBOnline.limited?'このテスト版では、大広間と迷宮 A・B・C を探索できます。':'大広間から迷宮 A・B・C・D に入れます。<br>A・B・C・D をクリアすると E～H が開放されます。F・H は工事中の通路です。')+'</p><p>パソコン：方向キー / WASD で移動<br>スマートフォン：画面下の方向ボタン<br>会話・決定：Enter / Space<br>選択：方向キー（クイズは 1・2・3 も可）</p><p>大広間と迷宮の物語選択前は、左下の名前欄で先頭を交代できます。物語で先頭を選んだ後は固定されます。'+(XBOnline.limited?'':'迷宮 G ではふたりとも手動回答です。たい焼きに近づいたら会話で捕まえよう。ほかの迷宮では')+'エクスは自動回答、バードは手動回答です。</p><p>バードが先頭で待っていると、エクスが自由に行動することがあります。近づいて Space / 決定で呼び戻してください。離隊中は場面の移動と先頭交代ができません。<br>実績は画面下の「実績」、探索状況は右上で確認できます。実績と探索記録は同じブラウザーに保存されます。</p><p class="small">迷宮の脱出条件を満たして出口へ進んでください。'+(XBOnline.limited?'':'F・H は来た道を引き返すと大広間へ戻れます。')+'</p>')+'</div><button class="next" id="closeInfo">閉じる ▸</button>'),'info');
+      '<p>'+(XBOnline.limited?'このテスト版では、大広間と迷宮 A・B・C を探索できます。':'大広間から迷宮 A・B・C・D に入れます。<br>A・B・C・D をクリアすると E～H が開放されます。F・H は工事中の通路です。')+'</p><p>パソコン：方向キー / WASD で移動<br>スマートフォン：画面下の方向ボタン<br>会話・決定：Enter / Space<br>選択：方向キー（クイズは 1・2・3 も可）</p><p>大広間と迷宮の物語選択前は、左下の名前欄で先頭を交代できます。物語で先頭を選んだ後は固定されます。'+(XBOnline.limited?'':'迷宮 G ではふたりとも手動回答です。たい焼きに近づいたら会話で捕まえよう。ほかの迷宮では')+'エクスは自動回答、バードは手動回答です。</p><p>バードが先頭で待っていると、エクスが自由に行動することがあります。近づいて Space / 決定で呼び戻してください。離隊中は場面の移動と先頭交代ができません。<br>実績は画面下の「実績」、探索状況は右上で確認できます。実績と探索記録は同じブラウザーに保存されます。</p><p class="small">迷宮の脱出条件を満たして出口へ進んでください。'+(XBOnline.limited?'':'F・H は来た道を引き返すと大広間へ戻れます。')+'</p>')+(credits?'':'<p>ゲームの再スタートや新しいゲームは、画面下の「設定」から行えます。</p>')+'</div><button class="next" id="closeInfo">閉じる ▸</button>'),'info');
     $('closeInfo').onclick=()=>{const back=infoReturn&&infoReturn!=='info'?infoReturn:'explore';infoReturn=null;state.phase=back;close();$('game').focus({preventScroll:true});if(back==='title')titleScreen();if(back==='clear')showClear()};
   }
   $('help').onclick=()=>info();$('credits').onclick=()=>info(true);
   function featurePanel(html){if(camera.active||(state.phase.startsWith('d-')||state.phase.startsWith('c-'))||['transition','fade','quiz','g-code','dialogue','choice','new-game-confirm','loading','load-error'].includes(state.phase))return false;if(state.phase!=='info')infoReturn=state.phase;state.phase='info';show(card(html+'<button class="next" id="closeFeatures">閉じる ▸</button>'),'info');$('closeFeatures').onclick=closeFeaturePanel;return true}
   function closeFeaturePanel(){const back=infoReturn&&infoReturn!=='info'?infoReturn:'explore';infoReturn=null;state.phase=back;close();$('game').focus({preventScroll:true});if(back==='title')titleScreen();if(back==='clear')showClear()}
   $('settings').onclick=()=>{
-    const commands='<div class="settings-actions"><button id="restart">はじめから</button><button id="newGame">新しいゲーム</button></div>';
+    const commands='<h2 class="achievement-title">ゲーム設定</h2><div class="settings-actions"><button id="restart">はじめから</button><button id="newGame">新しいゲーム</button></div>';
     if(featurePanel('<div class="settings-content">'+camera.panel(screenWake.panel())+sound.panel()+commands+'</div>')){
       $('restart').onclick=()=>{closeFeaturePanel();restartFromCurrentProgress()};
       $('newGame').onclick=()=>{closeFeaturePanel();confirmRestart(true)};
@@ -748,7 +750,7 @@
 
   const mazeE=renderer.mazeE=new XBMazeE({state:()=>state,map:()=>m,renderer,store:persistent,companions,camera,sound,talk,clearInput,resetTrail,ready:partyReady,card,show,close,questionCard,later,lead:applyLeader,treasures,finishDialogue,
     completeExit:()=>{if(!persistent.value.completed.E){sound.play('clear');persistent.complete('E',maskOn)}progress.E.completed=true;record('clear',{region:'E'})},
-    returnToHall:()=>backToHall()});
+    showClear});
   const construction=new XBConstruction({data:D,E,map:()=>m,state:()=>state,store:persistent,companions,partyReady,stopActors,clearInput,record,talk,later});
   const ending=renderer.ending=new XBEnding({E,C,renderer,camera,sound,store:persistent,hub:D.regions.HUB,cfg:D.exploration.finalExit,state:()=>state,partyReady,companions,clearInput,stopActors,talk,show,close,card,reset,resetTrail,saveAllClear:()=>saveAuto(true)});
   const itemDisplay=renderer.itemDisplay=new XBItemDisplay({renderer,select:()=>{if(state.phase!=='dialogue')return null;if(m.id==='G'&&mazeG.g.pending==='ex'&&mazeG.g.keySource==='ex')return 'blue';if(m.id==='G'&&mazeG.g.pending==='sushi')return 'sushi';return treasures.displayItem||null}});
