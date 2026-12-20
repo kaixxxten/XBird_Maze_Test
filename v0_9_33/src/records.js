@@ -4,6 +4,7 @@ window.XBRecords=class XBRecords {
   Object.assign(this,api);
   this.dialog=document.createElement('dialog');this.dialog.className='records-dialog';
   this.dialog.setAttribute('aria-label','冒険の記録');document.body.append(this.dialog);
+  this.dialog.addEventListener('keydown',e=>this.navigate(e));
   this.dialog.oncancel=e=>{e.preventDefault();if(!this.busy)this.close()};
   document.getElementById('recordMenu').onclick=()=>this.show();
  }
@@ -48,6 +49,21 @@ window.XBRecords=class XBRecords {
  button(label,action,parent=this.dialog){
   const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=action;parent.append(b);return b;
  }
+ navigate(e){
+  const tabs=[...this.dialog.querySelectorAll('.record-tabs button')];
+  if(!tabs.length||this.busy||!['ArrowLeft','ArrowRight','ArrowDown','ArrowUp'].includes(e.key))return;
+  const rows=[...this.dialog.querySelectorAll('.record-slot'),this.dialog.lastElementChild];
+  const focus=document.activeElement,index=rows.indexOf(focus),active=tabs[this.mode==='save'?0:1];
+  e.preventDefault();e.stopPropagation();
+  if(tabs.includes(focus)||index<0){
+   if(e.key==='ArrowDown')rows[0].focus();
+   if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+    const tab=tabs[e.key==='ArrowLeft'?0:1];
+    if(!tab.disabled){tab.click();this.dialog.querySelector('[aria-pressed="true"]').focus()}
+   }
+  }else if(e.key==='ArrowUp')(index?rows[index-1]:active).focus();
+  else if(e.key==='ArrowDown')rows[Math.min(index+1,rows.length-1)].focus();
+ }
  render(){
   const d=this.dialog;d.replaceChildren();
   const h=document.createElement('h2');h.textContent='冒険の記録';d.append(h);
@@ -63,14 +79,16 @@ window.XBRecords=class XBRecords {
     try{entry=this.decode(raw)}catch{problem='形式が対応していないか、記録が壊れています。'}
    }catch{problem='保存領域を読み込めません。';occupied=true}
    const file=this.button('',()=>this.select(i,occupied),d);file.className='record-slot';
-   file.disabled=this.busy||(this.mode==='load'&&!entry);
+   file.disabled=this.busy;
+   if(this.mode==='load'&&!entry){file.setAttribute('aria-disabled','true');file.onclick=()=>{}}
    const heading=document.createElement('strong');heading.textContent='FILE 0'+i;file.append(heading);
    const summary=document.createElement('span');
-   summary.textContent=entry?this.regionName(entry.game.state.region)+'　 CLEAR '+Object.values(entry.game.value.completed).filter(v=>v===true).length:problem||'記録なし';file.append(summary);
+   summary.textContent=entry?this.regionName(entry.game.state.region)+'　 CLEAR '+['A','B','C','D','E','G'].filter(id=>entry.game.value.completed[id]===true).length:problem||'記録なし';file.append(summary);
    if(entry){const date=document.createElement('small');date.textContent=new Date(entry.at).toLocaleString('ja-JP');file.append(date)}
   }
   const msg=document.createElement('p');msg.setAttribute('role','status');msg.textContent=this.message;d.append(msg);
   this.button('戻る',()=>this.close()).disabled=!!this.busy;
+  bar.querySelector('[aria-pressed="true"]').focus();
  }
  select(i,occupied){
   if(this.busy)return;

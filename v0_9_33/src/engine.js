@@ -256,16 +256,44 @@ function createXBEngine(){
  class FollowerTrail{
   constructor(m,leader,follower,distance,open,seed=null){
    this.gap=distance;
-   const route=seed||pathfind(m,tile(follower,m),tile(leader,m),open,follower.id).map(p=>center(p,m));
-   this.points=[{x:follower.x,y:follower.y},...route,{x:leader.x,y:leader.y}]
-    .filter((p,i,a)=>!i||Math.hypot(p.x-a[i-1].x,p.y-a[i-1].y)>1e-7).map(p=>({...p}));
+   const origin={x:follower.x,y:follower.y},target={x:leader.x,y:leader.y};
+   const points=[origin,...(seed||[]),target].filter((p,i,a)=>!i||Math.hypot(p.x-a[i-1].x,p.y-a[i-1].y)>1e-7);
+   this.points=seed&&points.slice(1).every((p,i)=>segmentAllowed(m,points[i],p,follower.id,open))?points.map(p=>({...p})):[origin];
+   if(!seed||this.points.length!==points.length)this.repair(m,origin,target,follower.id,open);
   }
-  clearPartner(m,from,partner,id,open){const gap=partyGap(m,{id,...from},partner),index=this.points.findIndex(p=>Math.hypot(p.x-partner.x,p.y-partner.y)>=gap*2),scan=this.points.slice(0,index<0?undefined:index+1),probe=new PartySpacing();let last=from,danger=false;for(const p of scan){if(probe.prefix(last,partner,p,partner,gap)<1){danger=true;break}last=p}if(!danger)return;if(index<0){this.points=[{x:from.x,y:from.y},{x:partner.x,y:partner.y}];return;}const route=worldRoute(m,from,[this.points[index]],open,[id],{allowLinks:false,avoidActors:[partner]});if(route.length)this.points=[{x:from.x,y:from.y},...route.map(n=>n.world),...this.points.slice(index+1)]}
-  reconnect(m,from,id,open){const first=this.points[0];if(Math.hypot(first.x-from.x,first.y-from.y)<1e-5)return;const route=segmentAllowed(m,from,first,id,open)?[{world:first}]:worldRoute(m,from,[first],open,[id],{allowLinks:false});if(route.length)this.points=[{x:from.x,y:from.y},...route.map(n=>n.world),...this.points.slice(1)]}
+  repair(m,from,to,id,open){
+   const origin={x:from.x,y:from.y},target={x:to.x,y:to.y};
+   const key=[origin.x,origin.y,target.x,target.y,id,open,...(m.dynamicBlocks||[]).map(b=>[b.x,b.y,b.width,b.height].join(':'))].join('/');
+   if(this.failed===key)return false;
+   const safe=(a,b)=>segmentAllowed(m,a,b,id,open);
+   let path=safe(origin,target)?[target]:null;
+   if(!path){
+    const grid=pathfind(m,tile(origin,m),tile(target,m),open,id,{allowLinks:false});
+    const points=[...grid.map(p=>center(p,m)),target];
+    if(grid.length&&points.every((p,i)=>safe(i?points[i-1]:origin,p)))path=points;
+    else path=worldRoute(m,origin,[target],open,[id],{allowLinks:false}).map(n=>n.world);
+   }
+   this.points=[origin,...path].filter((p,i,a)=>!i||Math.hypot(p.x-a[i-1].x,p.y-a[i-1].y)>1e-7);
+   this.failed=path.length?null:key;
+   return !this.failed;
+  }
+  together(m,from,to,id,open,limit){
+   if(Math.hypot(from.x-to.x,from.y-to.y)>limit)return false;
+   if(segmentAllowed(m,from,to,id,open))return true;
+   if(Math.hypot(this.points[0].x-from.x,this.points[0].y-from.y)>1e-5)return false;
+   const points=[...this.points,to],end=points.at(-2);
+   if(this.length+Math.hypot(end.x-to.x,end.y-to.y)>limit)return false;
+   return points.slice(1).every((p,i)=>segmentAllowed(m,points[i],p,id,open));
+  }
+  clearPartner(m,from,partner,id,open){const gap=partyGap(m,{id,...from},partner),index=this.points.findIndex(p=>Math.hypot(p.x-partner.x,p.y-partner.y)>=gap*2),scan=this.points.slice(0,index<0?undefined:index+1),probe=new PartySpacing();let last=from,danger=false;for(const p of scan){if(probe.prefix(last,partner,p,partner,gap)<1){danger=true;break}last=p}if(!danger)return;if(index<0){if(segmentAllowed(m,from,partner,id,open))this.points=[{x:from.x,y:from.y},{x:partner.x,y:partner.y}];return;}const route=worldRoute(m,from,[this.points[index]],open,[id],{allowLinks:false,avoidActors:[partner]});if(route.length)this.points=[{x:from.x,y:from.y},...route.map(n=>n.world),...this.points.slice(index+1)]}
+  reconnect(m,from,id,open){const first=this.points[0];if(Math.hypot(first.x-from.x,first.y-from.y)<1e-5)return;const route=segmentAllowed(m,from,first,id,open)?[{world:first}]:worldRoute(m,from,[first],open,[id],{allowLinks:false});if(route.length)this.points=[{x:from.x,y:from.y},...route.map(n=>n.world),...this.points.slice(1)];else this.repair(m,from,this.points.at(-1),id,open)}
   get length(){return this.points.slice(1).reduce((n,p,i)=>n+Math.hypot(p.x-this.points[i].x,p.y-this.points[i].y),0)}
   plan(m,from,to,id,open,budget){
+   const first=this.points[0],next=this.points[1],end=this.points.at(-1);
+   const broken=Math.hypot(first.x-from.x,first.y-from.y)>1e-5||
+    (next&&!segmentAllowed(m,first,next,id,open))||!segmentAllowed(m,end,to,id,open);
+   if(broken&&!this.repair(m,from,to,id,open))return [from];
    const points=this.points.map(p=>({...p})),last=points.at(-1);
-   if(!segmentAllowed(m,last,to,id,open))return [from];
    if(last.x!==to.x||last.y!==to.y)points.push({...to});
    const length=points.slice(1).reduce((n,p,i)=>n+Math.hypot(p.x-points[i].x,p.y-points[i].y),0);
    let remaining=Math.min(budget,Math.max(0,length-this.gap));const route=[{...from}];

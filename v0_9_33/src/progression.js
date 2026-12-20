@@ -88,10 +88,12 @@ window.XBProgress=(()=>{
   snapshot(){
    const s=copy(this.value),cfg=this.data.exploration;
    const count=(cfg.displayRegionIds||cfg.regionIds).filter(id=>s.completed[id]).length;
+   const explored=Object.fromEntries(['A','B','C','D','E','F','G','H'].map(id=>[id,
+    id==='F'||id==='H'?s.worldProgress.playedEvents['construction:'+id+':complete']===true:s.completed[id]===true]));
    const primary=cfg.phaseOneRegionIds.filter(id=>s.completed[id]).length;
    const legacyUnlock=cfg.finalExit.enabled&&s.worldProgress.playedEvents['v52:legacyUnlock']===true;
    const secondWaveUnlocked=legacyUnlock||primary>0&&primary===cfg.phaseOneRegionIds.length;
-   return {...s,count,primary,secondWaveUnlocked,finalUnlocked:secondWaveUnlocked&&cfg.finalExit.enabled,
+   return {...s,count,explored,primary,secondWaveUnlocked,finalUnlocked:secondWaveUnlocked&&cfg.finalExit.enabled,
     allFormalCleared:['A','B','C','D','E','G'].every(id=>s.completed[id]===true),
     hiddenEndingUnlocked:count>=cfg.totalRegions,storageAvailable:this.storageAvailable};
   }
@@ -147,22 +149,29 @@ window.XBProgress=(()=>{
  }
  class View{
   constructor(store,renderer){this.store=store;this.renderer=renderer;this.queue=[];this.notifying=false;this.markerKey='';this.uiKey='';
-   const display=store.data.exploration.tracker.explorationInfo;document.body.dataset.explorationInfo=['always','debug','hidden'].includes(display)?display:'always';document.body.dataset.debug=String(!!renderer.debug);this.tracker=document.getElementById('questTracker');this.body=document.getElementById('questBody');
+   document.body.dataset.debug=String(!!renderer.debug);this.tracker=document.getElementById('questTracker');this.body=document.getElementById('questBody');
    this.regionId=renderer.map.id;this.sessionCollapsed=store.data.exploration.tracker.startCollapsed!==false;document.getElementById('questToggle').onclick=()=>{this.sessionCollapsed=!this.sessionCollapsed;this.render()};
    store.subscribe(()=>this.render());store.onUnlock(a=>{this.queue.push(a);this.nextNotice()});this.render();
   }
   setRegion(id){if(this.regionId===id)return;this.regionId=id;this.render()}
   entrance(id){return this.store.data.regions[id]?.hallPortal?.id||id}
-  render(){const s=this.store.snapshot(),cfg=this.store.data.exploration,d=s.worldProgress.dungeonD,q=s.worldProgress.cooperationC,key=JSON.stringify({region:this.regionId,completed:s.completed,solvedPuzzles:s.worldProgress.solvedPuzzles,gates:s.worldProgress.gates,escaped:s.escaped,collapsed:this.sessionCollapsed,D:this.regionId==='D'?{trap:d.trapTriggered,hint:d.hintRead,open:d.trapOpen===1,rescued:d.rescued}:null,C:this.regionId==='C'?[q.room1Open,q.room2Open,q.reunionDone,q.hintSceneDone,q.phaseOneSolved,q.memoryTier,q.memoryRound,q.solved]:null,storageAvailable:s.storageAvailable});if(key===this.uiKey)return;this.uiKey=key;
-   const visible=this.regionId==='HUB'||cfg.regionIds.includes(this.regionId),title=this.regionId==='HUB'?cfg.title:(cfg.tracker.titleTemplate||'迷宮{region}からの脱出').replaceAll('{region}',this.entrance(this.regionId));
+  render(){const s=this.store.snapshot(),cfg=this.store.data.exploration,d=s.worldProgress.dungeonD,q=s.worldProgress.cooperationC,key=JSON.stringify({region:this.regionId,explored:s.explored,completed:s.completed,solvedPuzzles:s.worldProgress.solvedPuzzles,gates:s.worldProgress.gates,escaped:s.escaped,collapsed:this.sessionCollapsed,D:this.regionId==='D'?{trap:d.trapTriggered,hint:d.hintRead,open:d.trapOpen===1,rescued:d.rescued}:null,C:this.regionId==='C'?[q.room1Open,q.room2Open,q.reunionDone,q.hintSceneDone,q.phaseOneSolved,q.memoryTier,q.memoryRound,q.solved]:null,storageAvailable:s.storageAvailable});if(key===this.uiKey)return;this.uiKey=key;
+   const construction=this.regionId==='F'||this.regionId==='H';
+   const visible=this.regionId==='HUB'||cfg.regionIds.includes(this.regionId),title=construction?cfg.tasks.exploration:this.regionId==='HUB'?cfg.title:(cfg.tracker.titleTemplate||'迷宮{region}からの脱出').replaceAll('{region}',this.entrance(this.regionId));
    this.collapsed=this.sessionCollapsed;this.tracker.hidden=!visible;this.tracker.setAttribute('aria-label',title);this.tracker.dataset.collapsed=String(this.collapsed);document.body.dataset.questExpanded=String(visible&&!this.collapsed);
    const toggle=document.getElementById('questToggle');toggle.textContent=(this.collapsed?'▸ ':'▾ ')+title;toggle.setAttribute('aria-expanded',String(!this.collapsed));this.body.hidden=this.collapsed||!visible;
-   if(this.regionId==='C'){const q=s.worldProgress.cooperationC,rows=[['第1室：２人の機関',q.room1Open],['第2室：交差する機関',q.room2Open&&q.reunionDone],['第3室：床のヒント',q.hintSceneDone],['第4室：印の答え',q.phaseOneSolved]];if(q.phaseOneSolved)rows.push(['チャレンジ：'+q.memoryTier+' / 3',q.solved],['解答：'+q.memoryRound+' / '+q.memoryTier,q.solved]);this.body.innerHTML=rows.map(([text,done])=>'<div class="quest-row"><span>'+(done?'✓ ':'◇ ')+escape(text)+'</span></div>').join('');document.getElementById('saveWarning').hidden=s.storageAvailable&&!this.store.autoSaveError;this.renderer.layoutHUD();return}
-   if(this.regionId==='D'){const stages=this.store.data.regions.D.quizStages,n=stages.filter(q=>s.worldProgress.solvedPuzzles['D:'+q.stageId]).length;let lines=[];if(d.rescued)lines.push('✓ バード救出完了');else if(d.trapTriggered){if(d.trapOpen===1&&d.trueQuestionDone)lines.push('バードのところへ戻る');else{if(d.hintRead)lines.push('正しい青い炎を探す');lines.push('バードを救出する')}}if(n===4&&d.rescued)lines.push('出口へ向かおう！');this.body.innerHTML='<div class="quest-row'+(n===4?' complete':'')+'"><span>'+(n===4?'✓ ':'')+'謎解き：'+n+' / 4</span></div>'+lines.map(text=>'<div class="quest-row"><span>'+escape(text)+'</span></div>').join('');document.getElementById('saveWarning').hidden=s.storageAvailable&&!this.store.autoSaveError;this.renderer.layoutHUD();return}
+   const ids=Object.keys(s.explored).sort((a,b)=>this.entrance(a).localeCompare(this.entrance(b)));
+   const count=ids.filter(id=>s.explored[id]).length;
+   const exploration='<div id="questExploration"><div class="exploration-count">'+escape(cfg.tasks.exploration)+'（'+count+'/8）</div><div class="region-dots">'+ids.map(id=>'<span class="'+(s.explored[id]?'complete':'')+'" aria-label="'+this.entrance(id)+(s.explored[id]?' 探索済み':'')+'">'+this.entrance(id)+'</span>').join('')+'</div></div>';
+   if(construction)this.body.innerHTML=exploration;
+   else if(this.regionId==='C'){const q=s.worldProgress.cooperationC,rows=[['第1室：２人の機関',q.room1Open],['第2室：交差する機関',q.room2Open&&q.reunionDone],['第3室：床のヒント',q.hintSceneDone],['第4室：印の答え',q.phaseOneSolved]];if(q.phaseOneSolved)rows.push(['チャレンジ：'+q.memoryTier+' / 3',q.solved],['解答：'+q.memoryRound+' / '+q.memoryTier,q.solved]);this.body.innerHTML=rows.map(([text,done])=>'<div class="quest-row"><span>'+(done?'✓ ':'◇ ')+escape(text)+'</span></div>').join('')+exploration}
+   else if(this.regionId==='D'){const stages=this.store.data.regions.D.quizStages,n=stages.filter(q=>s.worldProgress.solvedPuzzles['D:'+q.stageId]).length;let lines=[];if(d.rescued)lines.push('✓ バード救出完了');else if(d.trapTriggered){if(d.trapOpen===1&&d.trueQuestionDone)lines.push('バードのところへ戻る');else{if(d.hintRead)lines.push('正しい青い炎を探す');lines.push('バードを救出する')}}if(n===4&&d.rescued)lines.push('出口へ向かおう！');this.body.innerHTML='<div class="quest-row'+(n===4?' complete':'')+'"><span>'+(n===4?'✓ ':'')+'謎解き：'+n+' / 4</span></div>'+lines.map(text=>'<div class="quest-row"><span>'+escape(text)+'</span></div>').join('')+exploration}
+   else {
    const rows=[[cfg.tracker.compactLabels?.clear||cfg.tasks.clear,s.primary,cfg.requiredClearCount],[cfg.tracker.compactLabels?.unlock||cfg.tasks.unlock,s.finalUnlocked?1:0,1],[cfg.tracker.compactLabels?.escape||cfg.tasks.escape,s.escaped?1:0,1]];
    const stages=this.store.data.regions[this.regionId]?.quizStages||[];if(this.regionId!=='HUB')rows.splice(0,rows.length,...stages.map((stage,i)=>['第'+(i+1)+'問',(s.worldProgress.solvedPuzzles[this.regionId+':'+stage.stageId]||(stages.length===1&&s.worldProgress.gates[this.regionId]))?1:0,1]),['出口の柵を開く',s.worldProgress.gates[this.regionId]?1:0,1],['迷宮から脱出',s.completed[this.regionId]?1:0,1]);
    if(this.regionId==='E')rows.splice(0,rows.length,['迷宮から脱出',s.completed.E?1:0,1]);
-   this.body.innerHTML=(XBOnline.developer||this.regionId!=='HUB'?rows:rows.slice(0,1)).map(([text,n,total])=>'<div class="quest-row'+(n===total?' complete':'')+'"><span>'+(n===total?'✓ ':'◇ ')+escape(text)+'</span><span>('+n+'/'+total+')</span></div>').join('')+'<div id="questExploration" data-development-exploration="true"><div class="exploration-count">'+escape(cfg.tasks.exploration)+' ('+s.count+'/'+cfg.totalRegions+')</div><div class="region-dots">'+(cfg.displayRegionIds||cfg.regionIds).slice().sort((a,b)=>this.entrance(a).localeCompare(this.entrance(b))).filter(id=>this.regionId==='HUB'||this.store.development||cfg.regions[id]?.implemented||s.completed[id]).map(id=>'<span class="'+(s.completed[id]?'complete':'')+'" aria-label="'+this.entrance(id)+(s.completed[id]?' CLEAR':'')+'">'+this.entrance(id)+'</span>').join('')+'</div></div>';
+   this.body.innerHTML=(XBOnline.developer||this.regionId!=='HUB'?rows:rows.slice(0,1)).map(([text,n,total])=>'<div class="quest-row'+(n===total?' complete':'')+'"><span>'+(n===total?'✓ ':'◇ ')+escape(text)+'</span><span>('+n+'/'+total+')</span></div>').join('')+exploration;
+   }
    document.getElementById('saveWarning').hidden=s.storageAvailable&&!this.store.autoSaveError;this.renderer.layoutHUD();
   }
   icon(a){const image=this.renderer.images['achievement-'+a.id];return image?'<img alt="" src="'+escape(image.src)+'">':'<span aria-hidden="true">◆</span>'}

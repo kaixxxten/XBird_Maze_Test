@@ -31,7 +31,7 @@ window.XBCooperationC=class {
   d.room=this.roomAt(this.state().leader);this.resetRoomTracking();
  }
  onEnter(id,{resume=false}={}){
-  this.onNewRun();if(id!=='C')return;const d=this.saved,s=this.state();this.companions.sceneReset();d.location='C';s.chosen=null;this.updateBlocks();
+  this.onNewRun();if(id!=='C')return;if(this.sound.audio)this.sound.buffer?.('gate-rise');const d=this.saved,s=this.state();this.companions.sceneReset();d.location='C';s.chosen=null;this.updateBlocks();
   if(resume&&d.checkpoint){for(const p of d.checkpoint.actors||[]){const actor=this.actor(p.id);if(actor&&this.E.allowed(this.map(),p.x,p.y,p.id,s.gateOpen))Object.assign(actor,p,{moving:false})}this.leader(d.checkpoint.leader,'C-resume')}
   if(d.solved){this.npc=this.assigned=null;this.splitActive=false;this.companions.setHeld(false)}d.room=this.roomAt(s.leader);this.resetRoomTracking();this.exitConsumed=false;this.renderer.cameraSnap=true;this.resumeCrossGates();this.recoverSplitBoundary();
   if(d.pendingFall||d.thirdFallPendingLeader&&!d.thirdFallSceneDone){this.respawnThird();this.finishFall();return}

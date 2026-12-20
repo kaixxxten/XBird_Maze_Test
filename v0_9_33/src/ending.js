@@ -274,12 +274,12 @@ window.XBEnding=class {
   if(s.region!=='HUB')return false;
   if(!this.open||!this.E.contains(this.cfg.trigger,p.x,p.y)){this.inside=false;return false}
   if(this.flags.staffFinished||(this.inside&&!retry))return false;
-  if(!this.partyReady()){this.companions.blockExit(true);return true}
+  if(!this.partyAtTransition()){this.companions.blockExit(true);return true}
   this.last=s;this.inside=true;s.phase='final-confirm';s.autoPath=[];this.stopActors();
   this.show(this.card('<h2>迷宮から脱出しますか？</h2><div class="options"><button id="escapeYes">はい</button><button id="escapeNo">いいえ</button></div>'),'info');
   document.getElementById('escapeNo').onclick=()=>{this.close();this.clearInput();s.step=null;s.autoPath=[];s.lastMoveDir=null;this.resetTrail();s.phase='explore'};
   document.getElementById('escapeYes').onclick=()=>{
-   this.close();if(!this.partyReady()){s.phase='explore';this.inside=false;this.companions.blockExit(true);return}
+   this.close();if(!this.partyAtTransition()){s.phase='explore';this.inside=false;this.companions.blockExit(true);return}
    this.depart();
   };
   return true;

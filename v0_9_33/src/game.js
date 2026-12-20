@@ -107,19 +107,23 @@
     return {type:'rect',x:p.x-90,y:p.y-90,width:180,height:180};
   }
   function blockedPartyDialogue(){
-    // C's solved exit may wait for an attached follower around a corner.
-    // Keep the transition blocked, but let normal following finish without a dialogue lock.
-    if(m.id==='C'&&cooperation?.saved.solved&&!companions.blocksParty()&&
-       !cooperation.independent()&&!cooperation.npc&&!cooperation.roomGate&&cooperation.sequence?.key!=='reunion')return;
     const p=state.leader;
     if(partyBlockNotice&&partyBlockNotice.region===m.id&&E.contains(partyBlockNotice.area,p.x,p.y))return;
     partyBlockNotice={region:m.id,area:partyBlockArea()};
-    state.step=null;clearInput();
     const name=C.characters[p.id].name,text=p.id==='bird'?'先にエクスと合流しないと！':'先にバードと合流しないと！';
+    // Let an attached follower catch up while the notice is visible.
+    if(!partyIndependent()&&!cooperation?.partyRejoining()){
+      companions.say(p.id,text,'party-block',3);return;
+    }
+    state.step=null;clearInput();
     talk([[name,text]],()=>{companions.bubbles.delete(p.id);state.phase='explore';clearInput()});
     companions.say(p.id,'！','party-block',Infinity);
   }
   function partyReady(){return !companions?.blocksParty()&&!cooperation?.partyRejoining()}
+  function partyAtTransition(){
+    const {leader,follower,gateOpen}=state;
+    return partyReady()&&followerTrail.together(m,follower,leader,follower.id,gateOpen,followerTrail.gap+m.tileSize);
+  }
   function partyIndependent(){return companions?.independent()||dungeon?.solo()||cooperation?.independent()}
   function reset(title=false){camera.cancel(true);
     hallProgress=null;hallProgressAttempt=null;
@@ -167,13 +171,14 @@
   }
   function travel(id,arrival=null,followerArrival=null){if(!XBOnline.allowed(id)){toast('この先はテスト版では探索できません。');return false;}
     if(!dungeon?.canLeave()){toast('先にバードを救出してください。');return false}
-    if(!partyReady()){companions.blockExit(true);return false}
+    if(!partyAtTransition()){companions.blockExit(true);return false}
     state.phase='transition';close();$('fade').classList.add('active');record('travel',{from:m.id,to:id});
     // Start the same deduplicated request during the fade. enterRegion owns retry UI.
     if(!loadedRegions.has(id))prepareRegion(id).catch(()=>{});
     const travelSession=session;later(async()=>{const moved=await enterRegion(id,arrival,followerArrival);if(session!==travelSession)return;if(moved===false&&['loading','transition'].includes(state.phase)){state.phase='explore';clearInput();updateHUD()}requestAnimationFrame(()=>requestAnimationFrame(()=>$('fade').classList.remove('active')))},450);return true;
   }
   function backToHall(center=false){
+    if(!partyAtTransition()){companions.blockExit(true);return false}
     const p=m.hallPortal;
     ending.returnRegion=!center&&['E','G'].includes(m.id)&&ending.allClearReady()?m.id:null;
     if(ending.returnRegion){
@@ -206,22 +211,26 @@
   }
   function finishDialogue(){if(state.phase!=='dialogue')return;dialogue=[];dialogueOptions=null;close();const cb=afterDialogue;afterDialogue=null;cb?.()}
   let communicationKey='';
-  function syncCommunication(){if(!state)return;const speaker=state.phase==='dialogue'?state.speaker||null:state.phase==='explore'?companions?.speakingActor()||null:null,target=speaker||state.follower.id,key=[state.phase,speaker,state.leader.id,state.follower.id].join(':');if(key===communicationKey)return;communicationKey=key;document.body.dataset.speaker=speaker||'';
+  function syncCommunication(){if(!state)return;const speaker=state.phase==='dialogue'?state.speaker||null:state.phase==='explore'?companions?.speakingActor()||null:null,target=speaker||state.follower.id,decide=cooperation?.memoryStage==='input'&&cooperation.readyMemoryPair(),key=[state.phase,speaker,state.leader.id,state.follower.id,decide].join(':');if(key===communicationKey)return;communicationKey=key;document.body.dataset.speaker=speaker||'';
 
     for(const button of [$('interactButton'),$('touchAction'),$('next')].filter(Boolean)){button.dataset.actor=target;button.dataset.speaker=speaker||'';button.classList.remove('is-speaking');}
-    $('interactionLabel').textContent=state.phase==='dialogue'?'次へ':'会話';
+    $('interactionLabel').textContent=decide?'決定':state.phase==='dialogue'?'次へ':'会話';
+    $('touchAction').querySelector('.touch-label').textContent=decide?'決定':'会話';
+    $('touchAction').setAttribute('aria-label',decide?'決定':'会話を進める');
     document.querySelectorAll('.portrait.is-speaking').forEach(p=>p.classList.remove('is-speaking'));
   }
   function updateLeaderControl(){
     const button=$('leaderSwitch');if(!button)return;
     const enabled=(m.id==='HUB'||m.id==='E'||!state.chosen||cooperation?.permitsSwitch())&&state.phase==='explore'&&(!companions?.blocksParty()||cooperation?.permitsSwitch())&&!dungeon?.locksLeader()&&!cooperation?.locksLeader();
     const hint=enabled&&!!cooperation?.memorySwitchHint();
-    const key=[m.id,state.leader.id,state.follower.id,enabled,!!partyIndependent(),!!companions?.isHeld(),hint].join(':');
+    const operation=enabled&&cooperation?.memoryStage==='input'&&cooperation.permitsSwitch();
+    const key=[m.id,state.leader.id,state.follower.id,enabled,!!partyIndependent(),!!companions?.isHeld(),hint,operation].join(':');
     if(key===lastLeaderControlKey)return;
     lastLeaderControlKey=key;
     button.disabled=!enabled;
     button.classList.toggle('coop-ready',hint);
-    const label=enabled?'先頭を交代。現在：'+C.characters[state.leader.id].name:'先頭固定：'+C.characters[state.leader.id].name;
+    button.title=operation?'操作キャラクターを交代':'大広間で先頭を交代';
+    const label=operation?'操作キャラクターを交代':enabled?'先頭を交代。現在：'+C.characters[state.leader.id].name:'先頭固定：'+C.characters[state.leader.id].name;
     if(button.getAttribute('aria-label')!==label)button.setAttribute('aria-label',label);
     const status=companions?.isHeld()?'待機中':companions?.detached?'離隊中':enabled?'交代':'固定';if($('leaderStatus').textContent!==status)$('leaderStatus').textContent=status;
   }
@@ -278,6 +287,7 @@
     const chest=treasures.chests().find(ch=>ch.id===state.autoEvent.chestId);
     if(!chest||treasures.opened(chest)){autoQuizRoute();return}
     state.autoEvent.stage='receipt';record('auto-chest-arrived',{chest:chest.id});
+    if(m.id==='A')state.leader.dir=0;
     talk([['エクス',D.collectibleDialogue.discovery]],()=>{
       state.phase='auto';
       if(!treasures.open(chest,autoQuizRoute)){state.autoEvent=null;state.phase='explore';record('auto-chest-open-failed',{chest:chest.id})}
@@ -326,7 +336,7 @@
     later(()=>{enterRegion(id);$('fade').classList.remove('active')},650);
   }
   function clearGame(){
-    if(!partyReady()){companions.blockExit(true);return false}
+    if(!partyAtTransition()){companions.blockExit(true);return false}
     if(m.id==='E'&&mazeE.exit())return;
     const finish=showClear;
     if(persistent.value.completed[m.id]){record('exit-revisit',{region:m.id});finish();return}
@@ -354,6 +364,7 @@
       const outward=[3,2,1,0][m.spawnDirection??3];
       if(!near)state.entranceConsumed=false;
       if(near&&!state.entranceConsumed&&state.lastMoveDir===outward){
+        if(!partyAtTransition()){companions.blockExit(true);return}
         state.entranceConsumed=true;backToHall();return;
       }
     }
@@ -381,11 +392,15 @@
     for(const stage of m.quizStages)if((state.chosen||stage.manualAnswer||m.storyGate)&&!(state.quizPassed||[]).includes(stage.stageId)&&(state.phase!=='auto'||state.autoEvent?.stageId===stage.stageId)&&quizReady(p,stage)){state.quizStage=stage;quiz();return}
     if(m.exit&&state.gateOpen){
       if(!near(p,m.exit,m.exit.radius))state.exitConsumed=false;
-      else if(!state.exitConsumed){state.exitConsumed=true;clearGame();return}
+      else if(!state.exitConsumed){
+        if(!partyAtTransition()){companions.blockExit(true);return}
+        state.exitConsumed=true;clearGame();return;
+      }
     }
     for(const portal of m.portals){
       const entryDir={north:3,south:0,west:1,east:2}[portal.direction];
       if(state.lastMoveDir!==entryDir||!E.contains(portal.trigger,p.x,p.y))continue;
+      if(!partyAtTransition()){companions.blockExit(true);return}
       if(m.id==='HUB'&&D.exploration.secondWaveRegionIds.includes(portal.destination)&&!persistent.snapshot().secondWaveUnlocked){
         talk([['SYSTEM','A・B・C・D のクリアが必要です。']],()=>enterRegion('HUB',portal.arrival,portal.followerArrival));return;
       }
@@ -400,7 +415,7 @@
     }
   }
   function transferLink(link){
-    if(!partyReady()){companions.blockExit(true);return false}
+    if(!partyAtTransition()){companions.blockExit(true);return false}
     const phase=state.phase,leader=state.leader.id,follower=state.follower.id;
     for(const [actor,p]of [[state.leader,link.arrivalWorld],[state.follower,link.followerArrivalWorld]]){if(!E.allowed(m,p.x,p.y,actor.id,state.gateOpen))throw Error('Blocked internal passage arrival: '+link.id);Object.assign(actor,p,{dir:link.arrivalDirection,moving:false,animationMs:0,frame:C.characters[actor.id].idleFrame})}
     state.step=null;state.lastMoveDir=link.arrivalDirection;renderer.cameraSnap=true;resetTrail([{...link.followerArrivalWorld},{...link.arrivalWorld}]);companions.clearIdle();companions.bubbles.clear();if(phase==='explore')clearInput();record('internal-transfer',{id:link.id,leader,follower,arrival:{...link.arrivalWorld}});return true;
@@ -494,7 +509,8 @@
         else{const direction=touchDir||keys.at(-1);if(direction){const [dx,dy]=dirs[direction],p=E.tile(state.leader);state.leader.dir=dirs[direction][2];dest={x:p.x+dx,y:p.y+dy}}}
         if(!dest){
           if(state.phase==='auto'){state.phase='explore';stopActors();return}
-          if(state.phase==='explore'&&!partyIndependent()&&!cooperation?.holdsIdleFollow()&&followerTrail.length>followerTrail.gap+1e-6){
+          if(state.phase==='explore'&&!partyIndependent()&&!cooperation?.holdsIdleFollow()&&(followerTrail.length>followerTrail.gap+1e-6||
+              Math.hypot(state.leader.x-state.follower.x,state.leader.y-state.follower.y)>followerTrail.gap+1e-6)){
             partySpace.reset();const from={x:state.follower.x,y:state.follower.y};followerTrail.clearPartner(m,from,state.leader,state.follower.id,state.gateOpen);const path=followerTrail.plan(m,from,state.leader,state.follower.id,state.gateOpen,T);
             const distance=path.slice(1).reduce((n,p,i)=>n+Math.hypot(p.x-path[i].x,p.y-path[i].y),0);
             if(distance>1e-6){const lead={x:state.leader.x,y:state.leader.y};state.step={elapsed:0,duration:m.movement.stepSeconds*distance/T,leadFrom:lead,leadTo:lead,followFrom:from,followTo:path.at(-1),followPath:path,followOnly:true};}
@@ -724,7 +740,7 @@
   companions.partyMove=(actor,to,dt)=>partySpace.resolve(m,state,{[actor.id]:to},dt,{priority:state.leader.id,secondaryBudget:Math.hypot(to.x-actor.x,to.y-actor.y),fixed:companions.isHeld()?[state.follower.id]:[]});
   dungeon=new XBDungeonD({data:D,E,renderer,store:persistent,state:()=>state,map:()=>m,companions,treasures,talk,show,close,card,record,clearInput,toast,sound,leader:applyLeader,resetTrail,questionCard,startGateOpening,completeGateOpening,complete:()=>{sound.play('clear');if(!persistent.value.completed.D)persistent.complete('D',maskOn);progress.D.completed=true;record('clear',{region:'D'})},showClear});
   dungeon.partyMove=(actor,to,dt,options={})=>partySpace.resolve(m,state,{[actor.id]:to},dt,{priority:actor.id,fixed:options.fixedPartner?[actor.id==='bird'?'ex':'bird']:(dungeon.solo()?['bird']:[])});
-  cooperation=new XBCooperationC({data:D,E,renderer,store:persistent,state:()=>state,map:()=>m,companions,treasures,talk,show,close,card,record,clearInput,sound,toast,leader:applyLeader,resetTrail,startGateOpening,complete:clearGame,canExit:partyReady});
+  cooperation=new XBCooperationC({data:D,E,renderer,store:persistent,state:()=>state,map:()=>m,companions,treasures,talk,show,close,card,record,clearInput,sound,toast,leader:applyLeader,resetTrail,startGateOpening,complete:clearGame,canExit:partyAtTransition});
   const mazeG=renderer.mazeG=new XBMazeG({data:D,E,renderer,store:persistent,state:()=>state,map:()=>m,companions,treasures,talk,show,close,card,record,clearInput,sound,camera,startGateOpening,
     paused:()=>backgroundPaused||document.hidden,manualTime:()=>developmentPaused,
     returnToArrow:()=>{
@@ -752,7 +768,7 @@
     completeExit:()=>{if(!persistent.value.completed.E){sound.play('clear');persistent.complete('E',maskOn)}progress.E.completed=true;record('clear',{region:'E'})},
     showClear});
   const construction=new XBConstruction({data:D,E,map:()=>m,state:()=>state,store:persistent,companions,partyReady,stopActors,clearInput,record,talk,later});
-  const ending=renderer.ending=new XBEnding({E,C,renderer,camera,sound,store:persistent,hub:D.regions.HUB,cfg:D.exploration.finalExit,state:()=>state,partyReady,companions,clearInput,stopActors,talk,show,close,card,reset,resetTrail,saveAllClear:()=>saveAuto(true)});
+  const ending=renderer.ending=new XBEnding({E,C,renderer,camera,sound,store:persistent,hub:D.regions.HUB,cfg:D.exploration.finalExit,state:()=>state,partyReady,partyAtTransition,companions,clearInput,stopActors,talk,show,close,card,reset,resetTrail,saveAllClear:()=>saveAuto(true)});
   const itemDisplay=renderer.itemDisplay=new XBItemDisplay({renderer,select:()=>{if(state.phase!=='dialogue')return null;if(m.id==='G'&&mazeG.g.pending==='ex'&&mazeG.g.keySource==='ex')return 'blue';if(m.id==='G'&&mazeG.g.pending==='sushi')return 'sushi';return treasures.displayItem||null}});
   if(development){
     window.XBErrors=[];

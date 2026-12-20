@@ -29,7 +29,7 @@ window.XBConstruction=class {
   if(!this.config)return null;
   const p=this.state().leader;
   if(!this.E.contains(this.config.reach,p.x,p.y))return null;
-  return {id:'construction:'+this.region,type:'construction',priority:80,distance:Math.hypot(p.x-this.config.sign.x,p.y-this.config.sign.y)};
+  return {id:'construction:'+this.region,type:'construction',kind:'object',anchor:{...this.config.sign},priority:80,distance:Math.hypot(p.x-this.config.sign.x,p.y-this.config.sign.y)};
  }
  inspect(){
   if(!this.target())return false;
