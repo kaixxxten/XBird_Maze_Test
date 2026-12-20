@@ -339,3 +339,5 @@ body.compact-touch .settings-content{max-height:none;overflow:visible}
 body.compact-touch .records-dialog{position:fixed;inset:max(5px,env(safe-area-inset-top)) 0 auto;margin:0 auto;max-height:calc(var(--visual-height,100vh) - max(5px,env(safe-area-inset-top)) - max(5px,env(safe-area-inset-bottom)))}
 
 #questTracker[data-collapsed="false"]{max-height:calc(100% - 24px);overflow:auto;overscroll-behavior:contain}
+
+#overlay.dialogue .dialogue-text.g-promo{text-align:center;white-space:pre}

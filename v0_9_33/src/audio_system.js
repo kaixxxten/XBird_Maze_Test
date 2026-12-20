@@ -8,13 +8,13 @@ window.XBSound=class extends XBSynthSound {
  }
  unlock(gesture=false){
   super.unlock(gesture);if(!this.audio)return;
-  if(!this.limiter){const c=this.limiter=this.audio.createDynamicsCompressor();c.threshold.value=-3;c.knee.value=3;c.ratio.value=16;c.attack.value=.003;c.release.value=.12;this.master.disconnect();this.master.connect(c);c.connect(this.audio.destination);this.bgmBus=this.audio.createGain();this.bgmBus.gain.value=this.enabled?this.bgmVolume:0;this.bgmBus.connect(c)}
+  if(!this.limiter){const c=this.limiter=this.audio.createDynamicsCompressor();c.threshold.value=-3;c.knee.value=3;c.ratio.value=16;c.attack.value=.003;c.release.value=.12;this.master.disconnect();this.master.connect(c);c.connect(this.audio.destination);this.bgmBus=this.audio.createGain();this.bgmBus.gain.value=this.bgmOutput();this.bgmBus.connect(c)}
   if(gesture)this.audio.resume().then(()=>{if(this.desired!==this.finishedTrack&&this.desired&&!this.current&&!this.loading)this.setTrack(this.desired,true)}).catch(()=>{});
   if(this.audio.state==='running'&&!this.paused&&this.desired!==this.finishedTrack&&this.desired&&!this.current&&!this.loading)this.setTrack(this.desired,true);
  }
  settings(enabled=this.enabled,volume=this.volume,bgm=this.bgmVolume){
   super.settings(enabled,volume);this.bgmVolume=Math.max(0,Math.min(1,Number(bgm)||0));
-  if(this.bgmBus)this.bgmBus.gain.setTargetAtTime(this.enabled?this.bgmVolume:0,this.audio.currentTime,.02);
+  if(this.bgmBus)this.bgmBus.gain.setTargetAtTime(this.bgmOutput(),this.audio.currentTime,.02);
   if(this.master)this.master.gain.setTargetAtTime(this.enabled?this.volume:0,this.audio.currentTime,.02);
   if(!this.enabled&&this.master){this.master.gain.cancelScheduledValues(this.audio.currentTime);this.master.gain.value=0}
   if(!this.enabled)this.stopSE();
@@ -70,10 +70,11 @@ window.XBSound=class extends XBSynthSound {
   }
   return super.play(kind);
  }
+ bgmOutput(duck=1){return this.enabled?this.bgmVolume*.8*duck:0}
  duck(){
   if(!this.bgmBus)return;clearTimeout(this.duckTimer);
-  this.bgmBus.gain.setTargetAtTime(this.enabled?this.bgmVolume*.55:0,this.audio.currentTime,.02);
-  this.duckTimer=setTimeout(()=>{if(this.bgmBus)this.bgmBus.gain.setTargetAtTime(this.enabled?this.bgmVolume:0,this.audio.currentTime,.15)},230);
+  this.bgmBus.gain.setTargetAtTime(this.bgmOutput(.55),this.audio.currentTime,.02);
+  this.duckTimer=setTimeout(()=>{if(this.bgmBus)this.bgmBus.gain.setTargetAtTime(this.bgmOutput(),this.audio.currentTime,.15)},230);
  }
  stopSE(){
   this.seToken=(this.seToken||0)+1;this.walkToken=(this.walkToken||0)+1;

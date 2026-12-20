@@ -44,6 +44,7 @@ window.XBCooperationC=class {
   this.normal();
  }
  normal(){this.state().phase='explore';this.clearInput();this.stop();if(this.saved.solved&&!this.memoryActive){const s=this.state(),route=this.E.worldRoute(this.map(),s.follower,[s.leader],s.gateOpen,[s.follower.id],{preferShortRoutes:true,allowLinks:false});this.resetTrail(route.length?route.map(p=>p.world):null)}else this.resetTrail();this.save()}
+ transitionBlocked(){return this.active()&&(this.independent()||!!this.roomGate||this.sequence?.key==='reunion'||this.saved.solved&&!!this.npc)}
  partyRejoining(){if(!this.active())return false;if(this.independent()||this.roomGate||this.sequence?.key==='reunion')return true;if(!this.saved.solved)return false;if(this.independent()||this.npc||this.companions.blocksParty())return true;const s=this.state(),gap=this.renderer.normalFollowDistance(this.map())+this.map().tileSize;return Math.hypot(s.leader.x-s.follower.x,s.leader.y-s.follower.y)>gap||!this.E.segmentAllowed(this.map(),s.follower,s.leader,s.follower.id,s.gateOpen)}
  dialogue(key,done){this.state().step=null;this.state().phase='c-dialogue';this.clearInput();this.companions.clearIdle();this.companions.bubbles.clear();this.stop();this.talk(this.lines[key],()=>{done?.();this.save()})}
  scriptBubbles(key,done=null,onLine=null){this.companions.bubbles.clear();this.sequence={key,index:0,next:this.clock,done,onLine};this.tickSequence()}
@@ -161,7 +162,11 @@ window.XBCooperationC=class {
   if(room===4&&d.phaseOneSolved&&!d.solved&&!this.memoryActive){this.beginMemory();return true}
   if(room===4&&d.hintSceneDone&&!d.firstWrongDone){this.beginForced();return true}
   const atExit=s.gateOpen&&this.E.contains(this.map().exit.triggerWorld,s.leader.x,s.leader.y);if(!atExit)this.exitConsumed=false;
-  if(atExit&&!this.exitConsumed){if(this.canExit?!this.canExit():this.companions.blocksParty()||this.partyRejoining()){this.companions.blockExit(true);return true}this.exitConsumed=true;d.clearDone=true;this.save();this.complete()}
+  if(atExit&&!this.exitConsumed){
+   if(this.canExit){if(!this.canExit(()=>this.E.contains(this.map().exit.triggerWorld,s.leader.x,s.leader.y)))return true}
+   else if(this.companions.blocksParty()||this.partyRejoining()){this.companions.blockExit(true);return true}
+   this.exitConsumed=true;d.clearDone=true;this.save();this.complete();
+  }
   return true;
  }
  postFrame(dt){

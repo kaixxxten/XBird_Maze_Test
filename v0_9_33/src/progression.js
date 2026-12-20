@@ -42,6 +42,7 @@ window.XBProgress=(()=>{
   sanitize(raw){const ids=this.data.exploration.regionIds,valid=this.data.achievements.behaviorIds,r=raw&&typeof raw==='object'?raw:{};
    const counters={};for(const id of ['rescues','wakes','exWrongStreak','unmaskedClears','escapes','intuitionRescues','hiddenEndings'])counters[id]=integer(r.counters?.[id]);
    const world=this.sanitizeWorld(r.worldProgress),flags=world.playedEvents;
+   if(r.completed?.A===true||world.gates.A)world.solvedPuzzles['A:0']=true;
    if(this.data.exploration.finalExit.enabled&&!r.worldProgress?.playedEvents?.['v52:layout']){
     if(flags.northStairs||r.escaped===true||['A','B','C','D'].every(id=>r.completed?.[id]===true))flags['v52:legacyUnlock']=true;
     if(r.escaped===true)flags.northStairs=true;
@@ -89,7 +90,7 @@ window.XBProgress=(()=>{
    const s=copy(this.value),cfg=this.data.exploration;
    const count=(cfg.displayRegionIds||cfg.regionIds).filter(id=>s.completed[id]).length;
    const explored=Object.fromEntries(['A','B','C','D','E','F','G','H'].map(id=>[id,
-    id==='F'||id==='H'?s.worldProgress.playedEvents['construction:'+id+':complete']===true:s.completed[id]===true]));
+    id!=='F'&&id!=='H'&&s.completed[id]===true]));
    const primary=cfg.phaseOneRegionIds.filter(id=>s.completed[id]).length;
    const legacyUnlock=cfg.finalExit.enabled&&s.worldProgress.playedEvents['v52:legacyUnlock']===true;
    const secondWaveUnlocked=legacyUnlock||primary>0&&primary===cfg.phaseOneRegionIds.length;
@@ -97,7 +98,7 @@ window.XBProgress=(()=>{
     allFormalCleared:['A','B','C','D','E','G'].every(id=>s.completed[id]===true),
     hiddenEndingUnlocked:count>=cfg.totalRegions,storageAvailable:this.storageAvailable};
   }
-  unreadDialogue(){const s=this.value,count=(this.data.exploration.displayRegionIds||this.data.exploration.regionIds).filter(id=>s.completed[id]).length;return (this.data.progressDialogue?.stages||[]).find(d=>count>=d.minimumClears&&!(d.unlessAllCleared?.every(id=>s.completed[id]))&&(d.requiresRegions||[]).every(id=>s.completed[id])&&(!d.maximumClears||count<=d.maximumClears)&&!s.readDialogues[d.id]&&(d.requiresRead||[]).every(id=>s.readDialogues[id]))||null}
+  unreadDialogue(nearCenter=false){const s=this.value,count=(this.data.exploration.displayRegionIds||this.data.exploration.regionIds).filter(id=>s.completed[id]).length;return (this.data.progressDialogue?.stages||[]).find(d=>(!d.requiresEvent||nearCenter&&!s.escaped&&s.worldProgress.playedEvents[d.requiresEvent])&&count>=d.minimumClears&&!(d.unlessAllCleared?.every(id=>s.completed[id]))&&(d.requiresRegions||[]).every(id=>s.completed[id])&&(!d.maximumClears||count<=d.maximumClears)&&!s.readDialogues[d.id]&&(d.requiresRead||[]).every(id=>s.readDialogues[id]))||null}
   readDialogue(id){if(!(this.data.progressDialogue?.stages||[]).some(d=>d.id===id)||this.value.readDialogues[id])return;this.value.readDialogues[id]=true;this.commit()}
   subscribe(fn){this.listeners.push(fn)}
   onUnlock(fn){this.notifiers.push(fn)}
@@ -134,6 +135,8 @@ window.XBProgress=(()=>{
   rescue({sleep=false,intuitionExit=false}={}){this.value.counters.rescues++;if(sleep)this.value.counters.wakes++;if(intuitionExit)this.value.counters.intuitionRescues++;this.commit()}
   quizResult(actor,correct){if(actor==='ex')this.value.counters.exWrongStreak=correct?0:this.value.counters.exWrongStreak+1;else if(this.data.achievements.streakResetOnOtherActor)this.value.counters.exWrongStreak=0;this.commit()}
   complete(id,maskOn,{allowPending=false}={}){if(this.value.completed[id]||!this.data.exploration.regionIds.includes(id)||(!allowPending&&!this.data.exploration.regions[id]?.implemented))return false;this.value.completed[id]=true;
+   if(!allowPending&&(id==='C'||id==='G')&&!this.value.escaped&&this.snapshot().allFormalCleared)
+    this.value.worldProgress.playedEvents['hallFinalHint:from:'+id]=true;
    if(id==='G'){
     const flags=this.value.worldProgress.playedEvents;
     if(!flags['G:afterFirstEscape']&&!flags['G:beforeFirstEscape']&&!flags['G:clearOrderUnknown']){
@@ -157,7 +160,7 @@ window.XBProgress=(()=>{
   entrance(id){return this.store.data.regions[id]?.hallPortal?.id||id}
   render(){const s=this.store.snapshot(),cfg=this.store.data.exploration,d=s.worldProgress.dungeonD,q=s.worldProgress.cooperationC,key=JSON.stringify({region:this.regionId,explored:s.explored,completed:s.completed,solvedPuzzles:s.worldProgress.solvedPuzzles,gates:s.worldProgress.gates,escaped:s.escaped,collapsed:this.sessionCollapsed,D:this.regionId==='D'?{trap:d.trapTriggered,hint:d.hintRead,open:d.trapOpen===1,rescued:d.rescued}:null,C:this.regionId==='C'?[q.room1Open,q.room2Open,q.reunionDone,q.hintSceneDone,q.phaseOneSolved,q.memoryTier,q.memoryRound,q.solved]:null,storageAvailable:s.storageAvailable});if(key===this.uiKey)return;this.uiKey=key;
    const construction=this.regionId==='F'||this.regionId==='H';
-   const visible=this.regionId==='HUB'||cfg.regionIds.includes(this.regionId),title=construction?cfg.tasks.exploration:this.regionId==='HUB'?cfg.title:(cfg.tracker.titleTemplate||'迷宮{region}からの脱出').replaceAll('{region}',this.entrance(this.regionId));
+   const visible=this.regionId==='HUB'||cfg.regionIds.includes(this.regionId),title=construction?'迷宮'+this.regionId+'探索':this.regionId==='HUB'?cfg.title:(cfg.tracker.titleTemplate||'迷宮{region}からの脱出').replaceAll('{region}',this.entrance(this.regionId));
    this.collapsed=this.sessionCollapsed;this.tracker.hidden=!visible;this.tracker.setAttribute('aria-label',title);this.tracker.dataset.collapsed=String(this.collapsed);document.body.dataset.questExpanded=String(visible&&!this.collapsed);
    const toggle=document.getElementById('questToggle');toggle.textContent=(this.collapsed?'▸ ':'▾ ')+title;toggle.setAttribute('aria-expanded',String(!this.collapsed));this.body.hidden=this.collapsed||!visible;
    const ids=Object.keys(s.explored).sort((a,b)=>this.entrance(a).localeCompare(this.entrance(b)));

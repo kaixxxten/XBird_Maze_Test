@@ -5,6 +5,33 @@
   },
   "stages": [
     {
+      "id": "hall-final-hint",
+      "minimumClears": 6,
+      "requiresRegions": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E",
+        "G"
+      ],
+      "requiresEvent": "hallFinalHint:arrived",
+      "lines": [
+        [
+          "エクス",
+          "もう迷宮はなさそうだね！"
+        ],
+        [
+          "エクス",
+          "外に出ようよ、バード～！早くベイしたいよ～～！"
+        ],
+        [
+          "バード",
+          "そうだな！ 外に出よう！"
+        ]
+      ]
+    },
+    {
       "id": "C-clear-companion",
       "minimumClears": 1,
       "requiresRegions": [

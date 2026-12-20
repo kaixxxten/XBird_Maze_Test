@@ -501,7 +501,7 @@ function createXBEngine(){
    if(options.people!==false)for(const p of [state.follower,state.leader])objects.push({kind:'person',person:p,x:p.x,y:p.y,depth:p.y});
    if(this.treasures)for(const chest of this.treasures.chests(m))objects.push({kind:'chest',chest,x:chest.bounds.x,y:chest.bounds.y,depth:chest.bounds.y+chest.bounds.height});
    objects.push(...(this.dungeon?.objects(state)||[]),...(this.cooperation?.objects(state)||[]));
-   if(m.gate&&!state.gateOpen)objects.push({kind:'gate',x:m.gate.x*t,y:m.gate.y*t,depth:(m.gate.y+m.gate.height)*t});
+   if(m.gate&&!state.gateOpen)objects.push({kind:'gate',x:m.gate.x*t,y:m.gate.y*t,depth:(m.gate.y+m.gate.height)*t,bounds:m.id==='C'?m.gate.imageBounds:undefined});
    // Leave each visible torch body for the same depth pass as the actors.
    // The painted halo stays on the map and never contributes to its footprint.
    const fixtures=(m.collision.blocked||[]).filter(f=>f.fixture&&this.visible(f.fixture)&&(!f.room||f.room===this.cooperation?.saved.room));

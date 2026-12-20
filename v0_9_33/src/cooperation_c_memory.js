@@ -1,7 +1,7 @@
 /* C-only extension: independent cross gates and role-based memory. Shared walking,
    stone depression, dialogue, failure and camera implementations stay in the controller. */
 Object.assign(window.XBCooperationC.prototype,{
- resetUpgradeRuntime(){this.memorySwitchHintDismissed=false;this.crossAnimations=new Map();this.routePrevious=new Map();this.memoryActive=false;this.memoryStage=null;this.memoryFlash=null;this.memoryFilm=null;this.memoryPendingWrong=false;this.releaseMemoryPlates=false;this.darkBlend=0;this.darkFade=null;this.glow=null;this.memoryElapsed=0;this.memoryFeedback=null;this.completionStanceHeld=false;this.resetMemoryConfirmation();this.lookIdle=0;this.lookNext=null;this.splitStory=null;this.splitWanderCandidates=null;this.answerPress=false},
+ resetUpgradeRuntime(){this.crossAnimations=new Map();this.routePrevious=new Map();this.memoryActive=false;this.memoryStage=null;this.memoryFlash=null;this.memoryFilm=null;this.memoryPendingWrong=false;this.releaseMemoryPlates=false;this.darkBlend=0;this.darkFade=null;this.glow=null;this.memoryElapsed=0;this.memoryFeedback=null;this.completionStanceHeld=false;this.resetMemoryConfirmation();this.lookIdle=0;this.lookNext=null;this.splitStory=null;this.splitWanderCandidates=null;this.answerPress=false},
  resetRoomTracking(){const p=this.state().leader;this.roomPrevious={id:p.id,x:p.x,y:p.y}},
  playerRoom(p){
   const previous=this.roomPrevious;this.roomPrevious={id:p.id,x:p.x,y:p.y};if(!previous||previous.id!==p.id)return this.roomAt(p);
@@ -12,15 +12,8 @@ Object.assign(window.XBCooperationC.prototype,{
  holdsIdleFollow(){return this.active()&&this.completionStanceHeld===true},
  resetMemoryConfirmation(){this.memoryConfirmation=null;this.confirmYes=true},
  permitsSwitch(){return this.active()&&this.state().phase==='explore'&&!this.motion&&!this.fall&&!this.roomGate&&!this.renderer.cameraDirector.active&&!this.companions.detached&&!this.splitActive&&(this.memoryStage==='input'||!this.memoryActive&&this.saved.room>=3)},
- memorySwitchHint(){
-  if(!this.active()||this.saved.room!==4||this.memoryStage!=='input'||this.memorySwitchHintDismissed||!this.permitsSwitch())return false;
-  const {leader,follower}=this.state(),d=this.saved,pair=d.memorySequence[d.memoryRound];
-  if(!pair)return false;
-  const occupied=this.occupants(4);
-  return occupied.some(o=>o.actor===leader&&o.plate.id===pair[d.routeOrder.indexOf(leader.id)])&&
-   !occupied.some(o=>o.actor===follower&&o.plate.id===pair[d.routeOrder.indexOf(follower.id)]);
- },
- leaderChanged(){if(!this.active())return;if(this.memoryStage==='input')this.memorySwitchHintDismissed=true;this.saved.room=this.roomAt(this.state().leader);this.resetRoomTracking();this.stop();if(this.permitsSwitch()){this.assigned=null;this.companions.setHeld(false);if(this.splitActive&&this.state().leader.id==='bird')this.planSplitEx()}if(this.npc){this.npc.route=null;this.npc.retryAt=0}},
+ memorySwitchHint(){return this.saved.room===4&&this.memoryStage==='input'&&this.permitsSwitch()},
+ leaderChanged(){if(!this.active())return;this.saved.room=this.roomAt(this.state().leader);this.resetRoomTracking();this.stop();if(this.permitsSwitch()){this.assigned=null;this.companions.setHeld(false);if(this.splitActive&&this.state().leader.id==='bird')this.planSplitEx()}if(this.npc){this.npc.route=null;this.npc.retryAt=0}},
  planSplitEx(){const id=this.state().follower.id,d=this.saved,p=this.actor(id),side=id==='ex'?'left':'right',plate=this.cfg.switches.find(q=>q.id==='r2-'+side).stand;this.npc=d.room2Open?{id,target:this.cfg.meeting[id]}:this.roomAt(p)===2?{id,target:plate}:{id,target:this.cfg.room2Entries[id],nextTarget:plate}},
  restoreLatchedPlates(){/* Physical occupancy owns depression; progress never holds an empty plate. */},
  resumeCrossGates(){for(const g of this.cfg.gates.filter(g=>g.group===2)){const side=g.id.endsWith('left')?'left':'right',open=this.saved.room2Open;this.saved.crossGates[side]=open;this.crossAnimations.set(g.id,{side,progress:open?1:0,target:open?1:0})}this.saved.crossPlates={left:false,right:false};this.updateBlocks()},
@@ -95,7 +88,7 @@ Object.assign(window.XBCooperationC.prototype,{
  generateMemory(groups=this.saved.memoryTier||1){const ids=this.cfg.switches.filter(p=>p.room===4).map(p=>p.id);let out;do{out=Array.from({length:groups},()=>{const first=ids[this.randomIndex(ids.length)],rest=ids.filter(p=>p!==first);return [first,rest[this.randomIndex(rest.length)]]})}while(groups>1&&out.every(p=>p.join()===out[0].join()));return out},
  beginMemory(){if(this.saved.solved||this.fall||this.motion)return;const d=this.saved;if(!d.phaseOneSolved||d.routeOrder.length!==2)return;if(d.memoryCompletePending){this.resumeMemoryCompletion();return}if(!d.memoryAchievementTracked&&d.memoryAttempt===0&&!d.memoryControlGuideDone&&!d.memoryIntroDone&&d.memoryCompletedTiers===0)d.memoryAchievementTracked=true;this.memoryRetryEntry=d.memoryNeedsRetry||d.memoryControlGuideDone;this.memoryActive=true;this.memoryStage='retreat';this.memoryFlash=null;this.assigned=null;this.npc=null;this.resetMemoryConfirmation();this.companions.sceneReset();this.splitActive=false;this.releaseMemoryPlates=true;this.answerPress=false;d.memoryTier=Math.min(3,d.memoryCompletedTiers+1);if(d.memoryNeedsRetry||d.memorySequence.length!==d.memoryTier){d.memorySequence=this.generateMemory(d.memoryTier);d.memoryRound=0;d.memoryAttempt++;d.memoryNeedsRetry=false}this.updateBlocks();this.save(false);this.walkMemoryHome(()=>{this.memoryStage='darken';this.updateBlocks();this.memoryElapsed=0;this.state().phase='c-memory';this.setMemoryDark(1,this.cfg.memory.darkenSeconds)})},
  walkMemoryHome(done){const ids=['bird','ex'].sort((a,b)=>this.actor(a).y-this.actor(b).y);this.walk(ids.map(id=>({id,target:this.cfg.room4Stands[id]})),done)},
- enterMemoryInput(){this.memorySwitchHintDismissed=false;this.resetMemoryConfirmation();this.releaseMemoryPlates=true;this.answerPress=false;this.memoryStage='input';this.normal();},
+ enterMemoryInput(){this.resetMemoryConfirmation();this.releaseMemoryPlates=true;this.answerPress=false;this.memoryStage='input';this.normal();},
  setMemoryDark(to,seconds){this.darkFade={from:this.darkBlend||0,to,elapsed:0,seconds}},
  tickUpgradeVisuals(dt){if(this.darkFade){const f=this.darkFade;f.elapsed=Math.min(f.seconds,f.elapsed+dt);const t=f.seconds?f.elapsed/f.seconds:1,u=t*t*(3-2*t);this.darkBlend=f.from+(f.to-f.from)*u;if(t===1)this.darkFade=null}if(this.glow&&this.clock>=this.glow.until)this.glow=null},
  memoryRetryPrompt(){const lines=this.lines['memoryRetry'+this.saved.memoryTier].map(q=>q.slice());if(this.saved.routeOrderInferred){const names=this.saved.routeOrder.map(id=>this.data.characters.characters[id].name);lines.push(['',this.lines.memoryLegacyOrder.replace('{first}',names[0]).replace('{second}',names[1])])}this.state().phase='c-dialogue';this.clearInput();this.stop();this.talk(lines,()=>this.startMemoryFilm())},

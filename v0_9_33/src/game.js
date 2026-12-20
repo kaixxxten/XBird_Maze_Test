@@ -90,7 +90,12 @@
     }
     state.trail=followerTrail.points.map(p=>({...p}));
   }
-  function clearInput(){keys=[];touchDir=null;window.XBMobileUI?.clearTouch();document.querySelectorAll('[data-dir]').forEach(b=>b.classList.remove('active'))}
+  let boundaryWait=null,cancelledBoundary=null;
+  function cancelBoundary(){
+    if(boundaryWait&&boundaryWait.state===state&&boundaryWait.inside())cancelledBoundary=boundaryWait;
+    boundaryWait=null;
+  }
+  function clearInput(){cancelBoundary();keys=[];touchDir=null;window.XBMobileUI?.clearTouch();document.querySelectorAll('[data-dir]').forEach(b=>b.classList.remove('active'))}
   function close(){if(state){state.speaker=null;state.expression=null}overlay.className='overlay';overlay.innerHTML='';sound?.stopText();sound?.stopPreview();clearInput();syncCommunication()}
   function show(html,type=''){clearInput();overlay.className='overlay open '+type+((!type||state.phase==='final-confirm')&&['choice','quiz','final-confirm','c-command','c-memory-confirm'].includes(state.phase)?' shared-dialogue':'');overlay.innerHTML=html;const button=overlay.querySelector('button:not(:disabled)');button?.focus({preventScroll:true})}
   function card(content){return '<div class="card">'+content+'</div>'}
@@ -122,7 +127,26 @@
   function partyReady(){return !companions?.blocksParty()&&!cooperation?.partyRejoining()}
   function partyAtTransition(){
     const {leader,follower,gateOpen}=state;
-    return partyReady()&&followerTrail.together(m,follower,leader,follower.id,gateOpen,followerTrail.gap+m.tileSize);
+    return !partySeparatedForTransition()&&followerTrail.together(m,follower,leader,follower.id,gateOpen,followerTrail.gap+m.tileSize);
+  }
+  function partySeparatedForTransition(){
+    return companions?.blocksParty()||partyIndependent()||cooperation?.transitionBlocked();
+  }
+  const moveInput=()=>touchDir||keys.at(-1);
+  function activeBoundaryWait(){
+    if(boundaryWait&&(boundaryWait.state!==state||boundaryWait.leader!==state.leader.id||
+       !['explore','auto'].includes(state.phase)||!boundaryWait.inside()))boundaryWait=null;
+    return boundaryWait;
+  }
+  function transitionCheck(inside){
+    if(cancelledBoundary&&(cancelledBoundary.state!==state||!cancelledBoundary.inside()))cancelledBoundary=null;
+    if(inside&&(cancelledBoundary||state.step&&!state.step.followOnly))return false;
+    if(partySeparatedForTransition()){boundaryWait=null;companions.blockExit(true);return false}
+    const wait=activeBoundaryWait(),direction=moveInput();
+    if(inside&&wait&&direction&&direction!==wait.approach)return false;
+    if(partyAtTransition()){boundaryWait=null;return true}
+    if(inside&&!wait)boundaryWait={state,leader:state.leader.id,inside,approach:direction||['down','left','right','up'][state.lastMoveDir??state.leader.dir]};
+    return false;
   }
   function partyIndependent(){return companions?.independent()||dungeon?.solo()||cooperation?.independent()}
   function reset(title=false){camera.cancel(true);
@@ -151,7 +175,7 @@
       return prepareRegion(id).then(()=>{if(token!==session)return false;const result=enterRegion(id,arrival,followerArrival,options);XBLoading.finish();return result}).catch(error=>{record('region-load-error',{region:id,stage:'asset-prepare',message:String(error.message)});if(token===session){state.phase='load-error';XBLoading.fail('読み込みに失敗しました。',()=>enterRegion(id,arrival,followerArrival,options))}return false});
     }
 
-    if(!partyReady()){companions.blockExit(true);return false}
+    if(options.partyTransition?!partyAtTransition():!partyReady()){if(partySeparatedForTransition())companions.blockExit(true);return false}
     if(dungeon?.active()&&id!=='D')dungeon.onLeave();if(cooperation?.active()&&id!=='C')cooperation.onLeave();
     if(!D.regions[id]||D.regions[id].status!=='active')throw Error('未実装のエリア：'+id);
     if(D.regions[id].choice)progress[id]={gateOpen:false,chosen:null,completed:false};
@@ -167,18 +191,23 @@
       state.leader.dir=state.follower.dir=D.regions[oldRegion].hallPortal.id==='C'?2:1;
     }
     companions?.sceneReset();
+    if(id==='HUB'&&oldRegion!=='HUB'&&persistent.value.worldProgress.playedEvents['hallFinalHint:from:'+oldRegion]&&
+       !persistent.value.worldProgress.playedEvents['hallFinalHint:arrived']){
+      persistent.value.worldProgress.playedEvents['hallFinalHint:arrived']=true;
+      persistent.commit();
+    }
     close();dungeon?.onEnter(id,options);cooperation?.onEnter(id,options);mazeG.onEnter(id);if(id==='E')mazeE.enter();updateHUD();record('region-enter',{id,leader:state.leader.id});area(m.name);
   }
   function travel(id,arrival=null,followerArrival=null){if(!XBOnline.allowed(id)){toast('この先はテスト版では探索できません。');return false;}
     if(!dungeon?.canLeave()){toast('先にバードを救出してください。');return false}
-    if(!partyAtTransition()){companions.blockExit(true);return false}
+    if(!transitionCheck())return false;
     state.phase='transition';close();$('fade').classList.add('active');record('travel',{from:m.id,to:id});
     // Start the same deduplicated request during the fade. enterRegion owns retry UI.
     if(!loadedRegions.has(id))prepareRegion(id).catch(()=>{});
-    const travelSession=session;later(async()=>{const moved=await enterRegion(id,arrival,followerArrival);if(session!==travelSession)return;if(moved===false&&['loading','transition'].includes(state.phase)){state.phase='explore';clearInput();updateHUD()}requestAnimationFrame(()=>requestAnimationFrame(()=>$('fade').classList.remove('active')))},450);return true;
+    const travelSession=session;later(async()=>{const moved=await enterRegion(id,arrival,followerArrival,{partyTransition:true});if(session!==travelSession)return;if(moved===false&&['loading','transition'].includes(state.phase)){state.phase='explore';clearInput();updateHUD()}requestAnimationFrame(()=>requestAnimationFrame(()=>$('fade').classList.remove('active')))},450);return true;
   }
   function backToHall(center=false){
-    if(!partyAtTransition()){companions.blockExit(true);return false}
+    if(!transitionCheck())return false;
     const p=m.hallPortal;
     ending.returnRegion=!center&&['E','G'].includes(m.id)&&ending.allClearReady()?m.id:null;
     if(ending.returnRegion){
@@ -204,10 +233,10 @@
     if(!overlay.classList.contains('dialogue')){
       show(card('<div class="speaker"></div><p class="dialogue-text"></p><div class="dialogue-actions"><button class="next" id="next">次へ ▸</button><button id="skipStory" type="button">SKIP</button></div>'),'dialogue');
     }
-    const name=overlay.querySelector('.speaker');name.textContent=speaker;name.dataset.name=speaker;
+    const name=overlay.querySelector('.speaker');name.textContent=speaker==='SYSTEM'?'謎の声':speaker;name.dataset.name=speaker;
     const chestDialogue=m.id==='G'&&['math','sushi','normal'].includes(mazeG.g.pending);
     $('skipStory').hidden=chestDialogue||!dialogueOptions?.skippable;$('skipStory').disabled=chestDialogue;
-    overlay.querySelector('.dialogue-text').textContent=text;window.XBMobileUI?.showDialogue(text);overlay.querySelector('.dialogue-text').dataset.expression=state.expression||'';$('next').onclick=nextLine;if($('skipStory')){$('skipStory').onclick=()=>{if(!chestDialogue)finishDialogue()};$('skipStory').onkeydown=e=>{if(e.key===' '&&!e.repeat){e.preventDefault();e.stopPropagation();if(!chestDialogue)finishDialogue()}}}record('line',{speaker,text});communicationKey='';syncCommunication();
+    const textNode=overlay.querySelector('.dialogue-text');textNode.classList.toggle('g-promo',m.id==='G'&&direction?.layout==='g-promo');textNode.textContent=text;window.XBMobileUI?.showDialogue(text);overlay.querySelector('.dialogue-text').dataset.expression=state.expression||'';$('next').onclick=nextLine;if($('skipStory')){$('skipStory').onclick=()=>{if(!chestDialogue)finishDialogue()};$('skipStory').onkeydown=e=>{if(e.key===' '&&!e.repeat){e.preventDefault();e.stopPropagation();if(!chestDialogue)finishDialogue()}}}record('line',{speaker,text});communicationKey='';syncCommunication();
   }
   function finishDialogue(){if(state.phase!=='dialogue')return;dialogue=[];dialogueOptions=null;close();const cb=afterDialogue;afterDialogue=null;cb?.()}
   let communicationKey='';
@@ -239,6 +268,7 @@
     if(companions?.blocksParty()&&!cooperation?.permitsSwitch())return false;
     if(cooperation?.permitsSwitch()){cooperation.assigned=null;companions.setHeld(false)}companions?.wakeSleep();companions?.endApproach();
     if(state.leader.id!==id){
+      cancelBoundary();
       const reverse=followerTrail.points.slice().reverse().map(p=>({...p}));
       [state.leader,state.follower]=[state.follower,state.leader];
       selectedLeader=id;stopActors();if(!dungeon?.solo())resetTrail(reverse);
@@ -336,7 +366,7 @@
     later(()=>{enterRegion(id);$('fade').classList.remove('active')},650);
   }
   function clearGame(){
-    if(!partyAtTransition()){companions.blockExit(true);return false}
+    if(!transitionCheck())return false;
     if(m.id==='E'&&mazeE.exit())return;
     const finish=showClear;
     if(persistent.value.completed[m.id]){record('exit-revisit',{region:m.id});finish();return}
@@ -364,7 +394,7 @@
       const outward=[3,2,1,0][m.spawnDirection??3];
       if(!near)state.entranceConsumed=false;
       if(near&&!state.entranceConsumed&&state.lastMoveDir===outward){
-        if(!partyAtTransition()){companions.blockExit(true);return}
+        if(!transitionCheck(()=>Math.abs(state.leader.x-m.spawnWorld.x)<=95&&Math.abs(state.leader.y-m.spawnWorld.y)<=95))return;
         state.entranceConsumed=true;backToHall();return;
       }
     }
@@ -393,14 +423,14 @@
     if(m.exit&&state.gateOpen){
       if(!near(p,m.exit,m.exit.radius))state.exitConsumed=false;
       else if(!state.exitConsumed){
-        if(!partyAtTransition()){companions.blockExit(true);return}
+        if(!transitionCheck(()=>near(state.leader,m.exit,m.exit.radius)))return;
         state.exitConsumed=true;clearGame();return;
       }
     }
     for(const portal of m.portals){
       const entryDir={north:3,south:0,west:1,east:2}[portal.direction];
       if(state.lastMoveDir!==entryDir||!E.contains(portal.trigger,p.x,p.y))continue;
-      if(!partyAtTransition()){companions.blockExit(true);return}
+      if(!transitionCheck(()=>E.contains(portal.trigger,state.leader.x,state.leader.y)))return;
       if(m.id==='HUB'&&D.exploration.secondWaveRegionIds.includes(portal.destination)&&!persistent.snapshot().secondWaveUnlocked){
         talk([['SYSTEM','A・B・C・D のクリアが必要です。']],()=>enterRegion('HUB',portal.arrival,portal.followerArrival));return;
       }
@@ -415,7 +445,7 @@
     }
   }
   function transferLink(link){
-    if(!partyAtTransition()){companions.blockExit(true);return false}
+    if(!transitionCheck(()=>E.contains(link.trigger,state.leader.x,state.leader.y)))return false;
     const phase=state.phase,leader=state.leader.id,follower=state.follower.id;
     for(const [actor,p]of [[state.leader,link.arrivalWorld],[state.follower,link.followerArrivalWorld]]){if(!E.allowed(m,p.x,p.y,actor.id,state.gateOpen))throw Error('Blocked internal passage arrival: '+link.id);Object.assign(actor,p,{dir:link.arrivalDirection,moving:false,animationMs:0,frame:C.characters[actor.id].idleFrame})}
     state.step=null;state.lastMoveDir=link.arrivalDirection;renderer.cameraSnap=true;resetTrail([{...link.followerArrivalWorld},{...link.arrivalWorld}]);companions.clearIdle();companions.bubbles.clear();if(phase==='explore')clearInput();record('internal-transfer',{id:link.id,leader,follower,arrival:{...link.arrivalWorld}});return true;
@@ -449,9 +479,14 @@
   function stopActors(){for(const p of partyIndependent()?[state.leader]:[state.leader,state.follower])E.animate(p,0,false,C)}
   // A short return-to-hall presentation uses existing routes and movement speed.
   // It never marks the optional progress conversation read or starts it automatically.
+  function hallDialogue(){
+    if(m.id!=='HUB')return null;
+    const p=state.leader,nearCenter=Math.hypot(p.x-m.worldWidth/2,p.y-m.worldHeight/2)<=m.tileSize*10;
+    return persistent.unreadDialogue(nearCenter);
+  }
   function prepareHallProgress(){
     if(m.id!=='HUB'||state.phase!=='explore'||state.step||companions.blocksParty()||companions.approach||companions.idleSleep)return false;
-    const event=persistent.unreadDialogue();if(!event||hallProgressAttempt===event.id)return false;
+    const event=hallDialogue();if(!event||hallProgressAttempt===event.id)return false;
     hallProgressAttempt=event.id;const lead=state.leader,follow=state.follower;
     const scale=renderer.canvas.width/m.worldWidth,a=renderer.actorMetrics(lead,scale),b=renderer.actorMetrics(follow,scale),box=renderer.canvas.getBoundingClientRect();
     const gap=Math.max(E.partyGap(m,lead,follow)*1.4,((a.width+b.width)/2+6*renderer.canvas.width/Math.max(1,box.width))/scale);
@@ -485,7 +520,9 @@
     if(XBOnline.limited&&state.phase==='explore'&&m.id==='HUB'&&!camera.active&&partyReady()&&D.exploration.phaseOneRegionIds.every(id=>persistent.value.completed[id])&&!persistent.value.worldProgress.playedEvents.friendABCThanks){talk([['SYSTEM','テストプレイはここまでです。\n遊んでくれてありがとうございます！']],()=>{persistent.value.worldProgress.playedEvents.friendABCThanks=true;persistent.commit();state.phase='explore'});return;}
     if(ending.update())return;
     companions?.prepareFrame();
-    if(state.phase==='explore'&&state.step?.followOnly&&(touchDir||keys.length))cancelContactStep(true);
+    if(cancelledBoundary&&(cancelledBoundary.state!==state||!cancelledBoundary.inside()))cancelledBoundary=null;
+    const waiting=activeBoundaryWait(),input=moveInput();
+    if(state.phase==='explore'&&state.step?.followOnly&&input&&(!waiting||input!==waiting.approach))cancelContactStep(true);
     if(state.phase==='explore'&&state.step?.spacingLeaderBlocked){const direction=touchDir||keys.at(-1),step=state.step,dx=step.leadTo.x-step.leadFrom.x,dy=step.leadTo.y-step.leadFrom.y,current=Math.abs(dx)>Math.abs(dy)?(dx>0?'right':'left'):(dy>0?'down':'up');if(!direction||direction!==current)cancelContactStep()}
     if(m.id==='E')mazeE.tick(dt);
     if(m.id==='G'&&mazeG.tick(dt))return;
@@ -505,11 +542,21 @@
       if(!state.step){
         events();if(!['explore','auto'].includes(state.phase)){stopActors();return}
         let dest;
-        if(state.phase==='auto')dest=state.autoPath.shift();
-        else{const direction=touchDir||keys.at(-1);if(direction){const [dx,dy]=dirs[direction],p=E.tile(state.leader);state.leader.dir=dirs[direction][2];dest={x:p.x+dx,y:p.y+dy}}}
+        if(state.phase==='auto'&&(!activeBoundaryWait()||state.autoPath[0]?.linkId)){
+          dest=state.autoPath[0];
+          if(dest?.linkId){
+            const link=m.navigationLinks.find(l=>l.id===dest.linkId);
+            if(!link)return;
+            if(transferLink(link)){state.autoPath.shift();continue}
+            if(!activeBoundaryWait())return;
+            dest=null;
+          }else state.autoPath.shift();
+        }
+        else if(state.phase==='explore'){const direction=moveInput(),wait=activeBoundaryWait();if(direction&&(!wait||direction!==wait.approach)){const [dx,dy]=dirs[direction],p=E.tile(state.leader);state.leader.dir=dirs[direction][2];dest={x:p.x+dx,y:p.y+dy}}}
         if(!dest){
-          if(state.phase==='auto'){state.phase='explore';stopActors();return}
-          if(state.phase==='explore'&&!partyIndependent()&&!cooperation?.holdsIdleFollow()&&(followerTrail.length>followerTrail.gap+1e-6||
+          const catchingUp=!!activeBoundaryWait();
+          if(state.phase==='auto'&&!catchingUp){state.phase='explore';stopActors();return}
+          if((catchingUp||state.phase==='explore')&&!partyIndependent()&&(catchingUp||!cooperation?.holdsIdleFollow())&&(catchingUp||followerTrail.length>followerTrail.gap+1e-6||
               Math.hypot(state.leader.x-state.follower.x,state.leader.y-state.follower.y)>followerTrail.gap+1e-6)){
             partySpace.reset();const from={x:state.follower.x,y:state.follower.y};followerTrail.clearPartner(m,from,state.leader,state.follower.id,state.gateOpen);const path=followerTrail.plan(m,from,state.leader,state.follower.id,state.gateOpen,T);
             const distance=path.slice(1).reduce((n,p,i)=>n+Math.hypot(p.x-path[i].x,p.y-path[i].y),0);
@@ -517,7 +564,6 @@
             else{stopActors();return}
           }else{stopActors();return}
         }
-        if(dest?.linkId){const link=m.navigationLinks.find(l=>l.id===dest.linkId);if(!link||!transferLink(link))return;continue}
         if(dest&&!stepTo(dest)){
           stopActors();
           if(state.phase==='auto'){record('auto-blocked');state.autoPath=[];talk([['SYSTEM','通路を確認してください。']],returnStart)}
@@ -536,7 +582,7 @@
         // Finish on the exact breadcrumb endpoints before planning the next step.
         if(!partyIndependent())followerTrail.reconnect(m,state.follower,state.follower.id,state.gateOpen);
         const last=s.leadPath?.at(-2)||s.leadFrom,lx=s.leadTo.x-last.x,ly=s.leadTo.y-last.y;if(lx||ly)state.lastMoveDir=Math.abs(lx)>Math.abs(ly)?(lx>0?2:1):(ly>0?0:3);
-        state.step=null;
+        state.step=null;activeBoundaryWait();
         if(s.followHoldAdjusted&&!partyIndependent())resetTrail();
         if(pendingLeaderSwitch){pendingLeaderSwitch=false;if((m.id==='HUB'||m.id==='E'||!state.chosen||cooperation?.permitsSwitch())&&state.phase==='explore'&&(!companions?.blocksParty()||cooperation?.permitsSwitch()))applyLeader(state.follower.id,'free')}
         events();if(!['explore','auto'].includes(state.phase)){stopActors();return}}
@@ -593,7 +639,7 @@
     const ordinaryNear=(companions.idleSleep||facingEachOther())&&!companions.detached&&!dungeon.solo()&&distance<=ordinaryRange&&
       ['bird','ex'].every(id=>E.segmentAllowed(m,state.leader,partner,id,state.gateOpen));
     talkPartner=ordinaryNear?partner:null;talkMap=m;
-    const event=m.id==='HUB'?persistent.unreadDialogue():null,posed=event&&hallProgress?.ready&&hallProgress.id===event.id&&distance<=hallProgress.gap+1e-5&&['bird','ex'].every(id=>E.segmentAllowed(m,state.leader,partner,id,state.gateOpen));
+    const event=hallDialogue(),posed=event&&hallProgress?.ready&&hallProgress.id===event.id&&distance<=hallProgress.gap+1e-5&&['bird','ex'].every(id=>E.segmentAllowed(m,state.leader,partner,id,state.gateOpen));
     if(!companions.detached&&!dungeon.solo()&&(event?(partnerNear||posed):ordinaryNear)){out.push({id:event?'partner-event:'+event.id:'partner-talk',type:'partner',kind:event?'important':'dialogue',priority:event?100:10,distance,actorId:event?'ex':partner.id,event})}
     return out.sort((a,b)=>b.priority-a.priority||a.distance-b.distance||a.id.localeCompare(b.id))[0]||null;
   }
@@ -740,7 +786,7 @@
   companions.partyMove=(actor,to,dt)=>partySpace.resolve(m,state,{[actor.id]:to},dt,{priority:state.leader.id,secondaryBudget:Math.hypot(to.x-actor.x,to.y-actor.y),fixed:companions.isHeld()?[state.follower.id]:[]});
   dungeon=new XBDungeonD({data:D,E,renderer,store:persistent,state:()=>state,map:()=>m,companions,treasures,talk,show,close,card,record,clearInput,toast,sound,leader:applyLeader,resetTrail,questionCard,startGateOpening,completeGateOpening,complete:()=>{sound.play('clear');if(!persistent.value.completed.D)persistent.complete('D',maskOn);progress.D.completed=true;record('clear',{region:'D'})},showClear});
   dungeon.partyMove=(actor,to,dt,options={})=>partySpace.resolve(m,state,{[actor.id]:to},dt,{priority:actor.id,fixed:options.fixedPartner?[actor.id==='bird'?'ex':'bird']:(dungeon.solo()?['bird']:[])});
-  cooperation=new XBCooperationC({data:D,E,renderer,store:persistent,state:()=>state,map:()=>m,companions,treasures,talk,show,close,card,record,clearInput,sound,toast,leader:applyLeader,resetTrail,startGateOpening,complete:clearGame,canExit:partyAtTransition});
+  cooperation=new XBCooperationC({data:D,E,renderer,store:persistent,state:()=>state,map:()=>m,companions,treasures,talk,show,close,card,record,clearInput,sound,toast,leader:applyLeader,resetTrail,startGateOpening,complete:clearGame,canExit:transitionCheck});
   const mazeG=renderer.mazeG=new XBMazeG({data:D,E,renderer,store:persistent,state:()=>state,map:()=>m,companions,treasures,talk,show,close,card,record,clearInput,sound,camera,startGateOpening,
     paused:()=>backgroundPaused||document.hidden,manualTime:()=>developmentPaused,
     returnToArrow:()=>{
@@ -768,7 +814,7 @@
     completeExit:()=>{if(!persistent.value.completed.E){sound.play('clear');persistent.complete('E',maskOn)}progress.E.completed=true;record('clear',{region:'E'})},
     showClear});
   const construction=new XBConstruction({data:D,E,map:()=>m,state:()=>state,store:persistent,companions,partyReady,stopActors,clearInput,record,talk,later});
-  const ending=renderer.ending=new XBEnding({E,C,renderer,camera,sound,store:persistent,hub:D.regions.HUB,cfg:D.exploration.finalExit,state:()=>state,partyReady,partyAtTransition,companions,clearInput,stopActors,talk,show,close,card,reset,resetTrail,saveAllClear:()=>saveAuto(true)});
+  const ending=renderer.ending=new XBEnding({E,C,renderer,camera,sound,store:persistent,hub:D.regions.HUB,cfg:D.exploration.finalExit,state:()=>state,partyReady,transitionCheck,companions,clearInput,stopActors,talk,show,close,card,reset,resetTrail,saveAllClear:()=>saveAuto(true)});
   const itemDisplay=renderer.itemDisplay=new XBItemDisplay({renderer,select:()=>{if(state.phase!=='dialogue')return null;if(m.id==='G'&&mazeG.g.pending==='ex'&&mazeG.g.keySource==='ex')return 'blue';if(m.id==='G'&&mazeG.g.pending==='sushi')return 'sushi';return treasures.displayItem||null}});
   if(development){
     window.XBErrors=[];
@@ -857,6 +903,7 @@
       clearInput();session++;timers=[];dialogue=[];dialogueOptions=null;afterDialogue=null;infoReturn=null;pendingLeaderSwitch=false;hallProgress=null;hallProgressAttempt=null;
       persistent.value=restored;state=structuredClone(g.state);progress=structuredClone(g.progress);maskOn=g.maskOn;selectedLeader=g.selectedLeader;
       m=target;T=m.tileSize;
+      if(id==='A'&&restored.worldProgress.solvedPuzzles['A:0']&&!(state.quizPassed||=[]).includes('0'))state.quizPassed.push('0');
       const legacyLayout=g.layout&&Number(g.version.split('.').at(-1))<35;
       const oldMap=legacyLayout?{...m,collision:g.layout.collision,rows:g.layout.rows}:null;
       const sameLayout=g.layout&&!legacyLayout&&m.rows?.length===g.layout.rows.length&&
