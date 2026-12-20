@@ -615,7 +615,7 @@
     }
     const constructionTarget=construction.target();if(constructionTarget)out.push(constructionTarget);
     const coopTarget=cooperation?.interactionTarget();if(coopTarget)out.push(coopTarget);if(cooperation?.suspendsCompanions()&&!coopTarget)return null;
-    if(companions.detached&&partnerNear&&companions.canRescue(presentation))out.push({id:'partner-retrieve',type:'retrieve',kind:'dialogue',priority:90,distance,actorId:partner.id});
+    if(companions.detached&&(partnerNear||companions.waitingAtFoundExit())&&companions.canRescue(presentation))out.push({id:'partner-retrieve',type:'retrieve',kind:'dialogue',priority:90,distance,actorId:partner.id});
     if(dungeon.active()&&dungeon.solo()){
       const d=dungeon.saved,cfg=D.dungeonD;
       if(d.stage==='solo-hint'&&dungeon.statueNear())out.push({id:'D-statue-hint',type:'dungeon',kind:'important',priority:100,distance:0,anchor:cfg.statue.exclamationWorld});

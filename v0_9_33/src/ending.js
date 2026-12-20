@@ -105,7 +105,7 @@ window.XBEnding=class {
   if(points.slice(1).some((p,i)=>!['ex','bird'].every(id=>E.segmentAllowed(m,points[i],p,id,true)))){
    c.record('all-clear-route-unavailable',{region});this.allClearAttempt=s;return false;
   }
-  this.allClearReturn={state:s,pair,original};
+  this.allClearReturn={state:s,pair,original,region};
   s.phase='final-film';s.step=null;s.autoPath=[];this.clearInput();this.stopActors();
   this.companions.clearIdle();this.companions.endApproach();this.companions.bubbles.clear();
   c.record('all-clear-route',{region,stop,red,blue,gap,dialogueGap,walkSpeed:speed,runSpeed:speed*XB_ALL_CLEAR_RUN_RATE});
@@ -228,16 +228,22 @@ window.XBEnding=class {
   for(const [text,size,y]of rows){c.font='bold '+unit*size+'px Georgia,serif';c.fillText(text,w/2,h/2+unit*y,w*.9)}
   c.globalAlpha=1;
   if(r.time>=1.8&&!r.done){
-   r.done=true;this.flags.allClearScene=true;this.flags['E:escapeScene']=true;delete this.flags['E:sharedPending'];this.store.commit();
+   r.done=true;
+   if(!this.replay){
+    this.flags.allClearScene=true;this.flags['E:escapeScene']=true;delete this.flags['E:sharedPending'];
+    const region=this.allClearReturn.region;if(region)this.flags['allClearRoute:'+region]=true;
+    this.store.commit();
+   }
    const saved=this.allClearReturn;
    saved.pair.forEach((p,i)=>{Object.assign(p,saved.original[i]);delete p.filmTime;p.moving=false});
    this.camera.cancel(true);this.resetTrail();this.clearInput();
-   this.roll=null;saved.state.phase='explore';this.saveAllClear();
+   if(!this.replay){this.roll=null;saved.state.phase='explore';this.saveAllClear();}
    this.roll=r;saved.state.phase='final-film';
    const box=document.createElement('div');box.id='endingReturn';
    box.innerHTML='<button>大広間へ戻る</button>';document.body.append(box);
    box.append(this.surveyLink());box.querySelector('button').onclick=()=>{
     box.remove();cv.remove();this.roll=null;
+    if(this.replay){this.allClearReturn=null;this.finishReplay();return;}
     const saved=this.allClearReturn;
     saved.pair.forEach((p,i)=>{Object.assign(p,saved.original[i]);delete p.filmTime;p.moving=false});
     this.allClearReturn=null;document.body.classList.remove('ascending');
@@ -273,9 +279,11 @@ window.XBEnding=class {
   const s=this.state(),p=s.leader;
   if(s.region!=='HUB')return false;
   if(!this.open||!this.E.contains(this.cfg.trigger,p.x,p.y)){this.inside=false;return false}
-  if(this.flags.staffFinished||(this.inside&&!retry))return false;
+  const unlocked=this.store.value.escaped&&this.flags.staffFinished;
+  if(this.inside&&(unlocked||!retry))return false;
   if(!this.transitionCheck(()=>this.E.contains(this.cfg.trigger,p.x,p.y)))return true;
   this.last=s;this.inside=true;s.phase='final-confirm';s.autoPath=[];this.stopActors();
+  if(unlocked){this.replayMenu();return true;}
   this.show(this.card('<h2>迷宮から脱出しますか？</h2><div class="options"><button id="escapeYes">はい</button><button id="escapeNo">いいえ</button></div>'),'info');
   document.getElementById('escapeNo').onclick=()=>{this.close();this.clearInput();s.step=null;s.autoPath=[];s.lastMoveDir=null;this.resetTrail();s.phase='explore'};
   document.getElementById('escapeYes').onclick=()=>{
@@ -284,7 +292,48 @@ window.XBEnding=class {
   };
   return true;
  }
- depart(){
+ replayMenu(){
+  const s=this.state(),second=this.flags.allClearScene||this.flags['E:escapeScene'];
+  const title=second?'どちらのエンディングを見ますか？':'最初のエンディングを見ますか？';
+  this.show(this.card('<h2>'+title+'</h2><div class="options"><button id="replayFirst">最初のエンディング</button>'+
+   (second?'<button id="replaySecond">二度目のエンディング</button>':'')+'<button id="replayBack">戻る</button></div>'),'info');
+  const leave=()=>{this.close();s.step=null;s.lastMoveDir=null;s.phase='explore';this.resetTrail();};
+  const play=mode=>{
+   if(!this.transitionCheck()){leave();return;}
+   this.close();
+   const pair=[s.leader,s.follower],original=pair.map(({x,y,dir})=>({x,y,dir}));
+   this.replay={state:s,pair,original};
+   if(mode==='first'){this.depart(true);return;}
+   const region=['C','E','G'].find(id=>this.flags['allClearRoute:'+id])||'G';
+   const portal=this.hub.portals.find(p=>p.destination===region);
+   if(portal?.arrival&&portal.followerArrival){
+    const ex=pair.find(p=>p.id==='ex'),bird=pair.find(p=>p.id==='bird');
+    const a=this.E.center(portal.arrival,this.hub),b=this.E.center(portal.followerArrival,this.hub),gap=this.renderer.normalFollowDistance(this.hub);
+    Object.assign(bird,a);Object.assign(ex,{x:a.x+Math.sign(b.x-a.x)*gap,y:a.y+Math.sign(b.y-a.y)*gap});
+    if(this.startRouteAllClear(region))return;
+   }
+   this.finishReplay();
+  };
+  document.getElementById('replayFirst').onclick=()=>play('first');
+  if(second)document.getElementById('replaySecond').onclick=()=>play('second');
+  document.getElementById('replayBack').onclick=leave;
+ }
+ finishReplay(){
+  const {state,pair,original}=this.replay;
+  this.replay=null;
+  pair.forEach((p,i)=>{Object.assign(p,original[i]);delete p.filmTime;p.moving=false;});
+  this.camera.cancel(true);this.stopActors();this.resetTrail();this.clearInput();state.phase='explore';
+  this.inside=true;document.body.classList.remove('ascending','credits-mode');document.querySelector('.shell').inert=false;
+  this.sound.stopSE();this.sound.setTrack(null);this.sound.exitSilenced=false;this.sound.setScene('HUB');
+ }
+ clipStairActor(ctx,actor){
+  const area=this.cfg.passage;
+  if(!this.open||actor.x<area.x||actor.x>area.x+area.width||actor.y>area.y+area.height)return;
+  // The upper stair lip covers each sprite as it passes behind the exit.
+  const lip=150;
+  ctx.beginPath();ctx.rect(0,lip,this.hub.worldWidth,this.hub.worldHeight-lip);ctx.clip();
+ }
+ depart(replay=false){
   const s=this.state(),pair=[s.leader,s.follower],c=this.camera;
   s.phase='final-film';this.clearInput();this.stopActors();
   document.body.classList.add('ascending');
@@ -303,7 +352,7 @@ window.XBEnding=class {
    c.play('ascent',[c.place({x:1530,y:330},3.8,.01,{maximumZoom:4}),
     c.hold(1.15,{onStart:()=>this.sound.walk(),onUpdate:(t,e)=>move(t*.56,e,ready,top)}),
     c.hold(1.05,{alpha:1,onStart:()=>this.sound.fadeExit(1.05),onUpdate:(t,e)=>move(.56+.44*t,1.15+e,ready,top)})],
-    ()=>{this.store.escape();this.begin()});
+    ()=>{if(!replay)this.store.escape();this.begin()});
   };
   pair.forEach(p=>{p.dir=3;p.filmTime=0});
   c.play('exit-pair',[c.focus({x:1530,y:330},3.8,1.25,{maximumZoom:4,onUpdate:(t,e)=>move(c.ease(t),e,start,ready),onEnd:()=>this.stopActors()}),c.hold(.65)],
@@ -320,7 +369,8 @@ window.XBEnding=class {
    document.body.append(box);box.append(this.surveyLink());box.querySelector('button').onclick=()=>{
     box.remove();this.notice?.remove();this.roll?.canvas.remove();this.roll=null;
     document.body.classList.remove('credits-mode');document.querySelector('.shell').inert=false;
-    this.sound.stopSE();this.sound.setTrack(null);this.sound.exitSilenced=false;this.reset(false);
+    if(this.replay)this.finishReplay();
+    else{this.sound.stopSE();this.sound.setTrack(null);this.sound.exitSilenced=false;this.reset(false);}
    };
  }
  begin(time=0){
@@ -405,6 +455,6 @@ window.XBEnding=class {
    c.globalAlpha=smooth((p-run.cardStart)/(1-run.cardStart));c.fillStyle='#24201c';
    this.cfg.endCard.forEach((line,i)=>{c.font='bold '+unit*[1.15,2.3,1][i]+'px Georgia,serif';c.fillText(line,w/2,h/2+(i-1)*unit*3,w*.9)});c.globalAlpha=1;
   }
-  if(p===1&&!r.done){r.done=true;this.music?.pause();this.flags.staffFinished=true;this.store.commit();if(!window.XB_END_ONLY)this.showReturn()}
+  if(p===1&&!r.done){r.done=true;this.music?.pause();if(!this.replay){this.flags.staffFinished=true;this.store.commit();}if(!window.XB_END_ONLY)this.showReturn()}
  }
 };

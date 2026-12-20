@@ -37,7 +37,41 @@ window.XBCompanions=class {
   for(const [kind,list]of Object.entries(scene.destinations||{}))for(const p of list){const node=g.nodes.get(g.key(E.tile(p,m)));if(node&&out[kind])out[kind].push({node,dir:p.dir??0})}if(g.all.length>8)out.circuit=this.farPool(out.wander).slice(0,1);
   if(includeIntuition)this.loadIntuition(g,out);for(const [kind,list]of Object.entries(out))if(Array.isArray(list))out[kind]=list.filter(t=>this.E.partySeparated(m,s.leader,{...s.follower,...E.center(t.node,m)}));return out;
  }
- loadIntuition(g,out){if(out.intuitionLoaded)return;Object.defineProperty(out,'intuitionLoaded',{value:true});const m=this.getMap(),E=this.E,s=this.getState();if(m.id!=='HUB'&&m.exit&&!this.store.value.completed[m.id]){const future=E.pathfind(m,g.start,m.exit,true,'ex'),close=future.map(t=>g.nodes.get(g.key(t))).filter(Boolean);if(close.length){const node=close.slice().reverse().find(n=>Math.hypot(n.x-m.exit.x,n.y-m.exit.y)>=1.5)||close.at(-1),path=E.pathfind(m,node,m.exit,s.gateOpen,'bird');out.intuition=[{node,dir:3,foundExit:path.length>0&&path.length-1<=this.cfg.behaviors.intuition.exitNearTiles,object:'EXIT '+m.id}]}}}
+ loadIntuition(g,out){
+  if(out.intuitionLoaded)return;
+  Object.defineProperty(out,'intuitionLoaded',{value:true});
+  const m=this.getMap(),E=this.E,s=this.getState();
+  if(m.id==='HUB'||!m.exit||this.store.value.completed[m.id])return;
+  const future=E.pathfind(m,g.start,m.exit,true,'ex');
+  const close=future.map(t=>g.nodes.get(g.key(t))).filter(Boolean);
+  if(!close.length)return;
+  const closest=close.slice().reverse().find(n=>Math.hypot(n.x-m.exit.x,n.y-m.exit.y)>=1.5)||close.at(-1);
+  const path=E.pathfind(m,closest,m.exit,s.gateOpen,'bird');
+  const foundExit=path.length>0&&path.length-1<=this.cfg.behaviors.intuition.exitNearTiles;
+  const node=foundExit?this.exitMeetingStand(close,closest):closest;
+  if(node)out.intuition=[{node,dir:foundExit?0:3,foundExit,object:'EXIT '+m.id}];
+ }
+ exitMeetingStand(route,nearest){
+  const m=this.getMap(),E=this.E,s=this.getState(),exit=m.exit;
+  const reach=E.interactionDistance(m,this.cfg.departure.interactionDistanceWorld);
+  const outside=p=>exit.triggerWorld?!E.overlap(E.footRect(m,p.x,p.y,'bird'),exit.triggerWorld):
+    Math.hypot(p.x-E.center(exit,m).x,p.y-E.center(exit,m).y)>exit.radius*m.tileSize;
+  for(let i=route.indexOf(nearest);i>=1;i--){
+   const node=route[i],p=E.center(node,m);
+   if(!outside(p)||p.y<m.tileSize*2)continue;
+   // Approach from the route used to discover the exit, before its trigger.
+   for(let j=i-1;j>=0&&i-j<=Math.ceil(reach/m.tileSize);j--){
+    const q=E.center(route[j],m),distance=Math.hypot(q.x-p.x,q.y-p.y);
+    if(distance>reach||!outside(q)||!E.partySeparated(m,{id:'bird',...q},{id:'ex',...p}))continue;
+    if(this.segmentSafe(q,p))return node;
+   }
+  }
+  return null;
+ }
+ waitingAtFoundExit(){
+  const d=this.detached;
+  return d?.kind==='intuition'&&d.state==='waiting'&&d.arrived&&d.completedTarget&&d.target.foundExit;
+ }
 
  weighted(ids,weights=null){if(!ids.length)return null;const m=this.getMap(),recent=this.recentKinds.slice(-this.cfg.departure.recentBehaviorCount).filter(id=>this.clock-(this.recentKindTimes[id]??-Infinity)<this.cfg.departure.recentBehaviorSeconds),weight=id=>(weights?.[id]??this.cfg.behaviors[id]?.[m.id==='HUB'?'hallWeight':'mazeWeight']??0)*(weights||id==='follow'||!recent.includes(id)?1:this.cfg.departure.recentBehaviorFactor),total=ids.reduce((n,id)=>n+weight(id),0);if(total<=0)return null;let roll=this.random()*total;for(const id of ids){roll-=weight(id);if(roll<0)return id}return ids.at(-1)}
  depart(force=null,options={}){
@@ -52,6 +86,7 @@ window.XBCompanions=class {
  canRescue(presentation=false){return !this.isHeld()&&this.detached?.state!=='announcing'&&this._base_canRescue(presentation)}
  rescue(){if(!this.canRescue())return false;this.conversation=null;this.facePair();this.detached.state='reuniting';return this._base_rescue()}
  blockExit(transition=false){
+  if(transition&&this.waitingAtFoundExit()&&this.canRescue(true))return;
   if(transition&&this.transitionBlocked){this.transitionBlocked();return}
   if(this.clock<(this.blockedUntil||0))return;
   this.blockedUntil=this.clock+4;
@@ -96,7 +131,7 @@ window.XBCompanions=class {
   const text=remote?this.data.characters.characters[id].name+' 「'+b.text+'」':b.text;
   if(el.textContent!==text)el.textContent=text;
   el.classList.toggle('remote-line',remote);if(el.hidden)el.hidden=false;const fading=b.until-this.clock<.25;if(el.classList.contains('fading')!==fading)el.classList.toggle('fading',fading);const z=id===s.leader.id?'2':'1';if(el.style.zIndex!==z)el.style.zIndex=z;const left=remote?(box.width-el.offsetWidth)/2:Math.max(8,Math.min(box.width-el.offsetWidth-8,x-el.offsetWidth/2)),top=remote?Math.max(52,box.height*.22):Math.max(8,Math.min(box.height-el.offsetHeight-8,y-el.offsetHeight-9)),transform='translate('+Math.round(left)+'px,'+Math.round(top)+'px)';if(el.style.transform!==transform)el.style.transform=transform}
-  const activeTarget=this.getInteractionTarget?.(true),enabled=['dialogue','title','clear','d-note'].includes(s.phase)||!!activeTarget,glow=!!this.renderer.cooperation?.memoryFlash||activeTarget?.type==='taiyaki'||activeTarget?.type==='construction'||activeTarget?.action==='switch'&&!!activeTarget.plate&&!this.detached&&this.E.contains(activeTarget.plate.trigger,s.leader.x,s.leader.y),key=[s.phase,!!this.detached,enabled,glow].join(':'),button=document.getElementById('interactButton'),hint=document.getElementById('companionHint');if(key!==this.lastControl){this.lastControl=key;button.hidden=false;button.disabled=!enabled;for(const el of [button,document.getElementById('touchAction')])el.classList.toggle('coop-ready',glow);document.getElementById('touchAction').disabled=!enabled;button.setAttribute('aria-label','会話 Space / 決定');hint.hidden=!this.detached||s.phase!=='explore';hint.textContent='エクスに近づいて Space / 決定で呼び戻す'}
+  const activeTarget=this.getInteractionTarget?.(true),enabled=['dialogue','title','clear','d-note'].includes(s.phase)||!!activeTarget,glow=activeTarget?.action==='memoryConfirm'||activeTarget?.type==='taiyaki'||activeTarget?.type==='construction'||activeTarget?.action==='switch'&&!!activeTarget.plate&&!this.detached&&this.E.contains(activeTarget.plate.trigger,s.leader.x,s.leader.y),key=[s.phase,!!this.detached,enabled,glow].join(':'),button=document.getElementById('interactButton'),hint=document.getElementById('companionHint');if(key!==this.lastControl){this.lastControl=key;button.hidden=false;button.disabled=!enabled;for(const el of [button,document.getElementById('touchAction')])el.classList.toggle('coop-ready',glow);document.getElementById('touchAction').disabled=!enabled;button.setAttribute('aria-label','会話 Space / 決定');hint.hidden=!this.detached||s.phase!=='explore';hint.textContent='エクスに近づいて Space / 決定で呼び戻す'}
    this.renderInteractionPrompt(activeTarget,visible,box,factor);
 
  }

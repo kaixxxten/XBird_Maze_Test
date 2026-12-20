@@ -57,9 +57,18 @@ Object.assign(window.XBCooperationC.prototype,{
    return true;
   }
   if(!this.splitActive)return false;
-  if((!this.saved.room2Open||!this.saved.reunionDone&&this.roomAt(this.state().follower)<3)&&
-     to.y<1515&&to.y<this.state().leader.y){
-   this.companions.blockExit(true);return true;
+  const {leader,follower}=this.state();
+  if(to.y<1515&&to.y<leader.y){
+   if(!this.saved.room2Open||this.companions.blocksParty()){
+    this.companions.blockExit(true);return true;
+   }
+   if(!this.saved.reunionDone&&this.roomAt(follower)<3){
+    // Let the scripted partner continue its independent route while the player waits.
+    const target=this.cfg.meeting[follower.id];
+    if(this.npc?.id!==follower.id||this.npc.arrived||this.npc.target.x!==target.x||this.npc.target.y!==target.y)
+     this.npc={id:follower.id,target};
+    return true;
+   }
   }
   if(this.saved.room2Open||to.y>=2930)return false;const wrong=this.state().leader.id==='ex'?to.x>1350:to.x<1350;if(wrong&&this.clock>=(this.laneNoticeAt||0)){this.laneNoticeAt=this.clock+2;this.toast?.(this.lines.splitLane)}return wrong},
  blocksLeaderChange(source){return this.active()&&this.splitActive&&!['C-resume','C-return-third'].includes(source)},

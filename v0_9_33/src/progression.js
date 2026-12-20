@@ -35,6 +35,9 @@ window.XBProgress=(()=>{
    s.memorySequence=valid?sequence.map(p=>p.slice()):[];s.memoryRound=s.solved||s.memoryCompletePending?3:valid&&integer(r.memoryRound)<s.memoryTier?integer(r.memoryRound):0;s.memoryAttempt=integer(r.memoryAttempt);return s;
   }
 
+  const sushiChests=['A:sushi-1','E:sushi','G:sushi'];
+  const sushiCount=opened=>sushiChests.filter(key=>opened[key]===true).length;
+
   class Store{
   constructor(data,dev=false){this.data=data;this.key=data.achievements.storageKey+(dev?'.development':'');this.development=dev;this.unlockKey=this.key+'.unlocked.v1';this.durableUnlocks={};this.worldKey=this.key+'.world.v1';this.dungeonKey=this.key+'.dungeon-D.v1';this.gOutcomeKey=this.key+'.g-outcome.v1';this.listeners=[];this.notifiers=[];this.storageAvailable=true;
    let saved=null;try{saved=JSON.parse(localStorage.getItem(this.key)||'null');const world=JSON.parse(localStorage.getItem(this.worldKey)||'null');if(world)saved={...saved,worldProgress:world};const dungeon=JSON.parse(localStorage.getItem(this.dungeonKey)||'null');if(dungeon)saved={...saved,worldProgress:{...saved?.worldProgress,dungeonD:dungeon}}}catch{this.storageAvailable=false}this.value=this.sanitize(saved);this.commit(false);
@@ -56,7 +59,11 @@ window.XBProgress=(()=>{
    }
    return {schema:1,worldProgress:world,readDialogues:Object.fromEntries((this.data.progressDialogue?.stages||[]).filter(d=>r.readDialogues?.[d.id]===true).map(d=>[d.id,true])),completed:Object.fromEntries(ids.filter(id=>r.completed?.[id]===true).map(id=>[id,true])),counters,seenBehaviors:[...new Set((Array.isArray(r.seenBehaviors)?r.seenBehaviors:[]).filter(id=>valid.includes(id)))],unlocked:this.sanitizeUnlocks(r.unlocked),escaped:r.escaped===true,collapsed:typeof r.collapsed==='boolean'?r.collapsed:null};
   }
-  sanitizeWorld(raw){const r=raw&&typeof raw==='object'?raw:{},flags=value=>Object.fromEntries(Object.entries(value||{}).filter(([k,v])=>v===true&&/^[A-Za-z0-9_.:-]{1,120}$/.test(k))),items=Object.fromEntries(Object.keys(this.data.treasures?.items||{}).map(k=>[k,integer(r.items?.[k])])),playedEvents=flags(r.playedEvents),pendingEvents=flags(r.pendingEvents);playedEvents['v52:layout']=true;for(const [id,item]of Object.entries(this.data.treasures?.items||{})){const e=item.thresholdEvent;if(e&&items[id]>=e.count&&!playedEvents[e.id])pendingEvents[e.id]=true}for(const id of Object.keys(playedEvents))delete pendingEvents[id];return {mazeEProgress:{player:integer(r.mazeEProgress?.player),npc:integer(r.mazeEProgress?.npc),pending:r.mazeEProgress?.pending===true,watched:r.mazeEProgress?.watched===true,trophy:r.mazeEProgress?.trophy===true},mazeG:XBMazeG.restore(r.mazeG),mobileIntroDone:r.mobileIntroDone===true,cooperationC:cooperationState(r.cooperationC),dungeonD:dungeonState(this.data,r.dungeonD),solvedPuzzles:flags(r.solvedPuzzles),gates:flags(r.gates),openedChests:flags(r.openedChests),items,playedEvents,pendingEvents,testSequence:integer(r.testSequence)}}
+  sanitizeWorld(raw){const r=raw&&typeof raw==='object'?raw:{},flags=value=>Object.fromEntries(Object.entries(value||{}).filter(([k,v])=>v===true&&/^[A-Za-z0-9_.:-]{1,120}$/.test(k))),items=Object.fromEntries(Object.keys(this.data.treasures?.items||{}).map(k=>[k,integer(r.items?.[k])])),playedEvents=flags(r.playedEvents),pendingEvents=flags(r.pendingEvents),openedChests=flags(r.openedChests);
+   if(r.mazeG?.sushi===true)openedChests['G:sushi']=true;
+   playedEvents['v52:layout']=true;for(const [id,item]of Object.entries(this.data.treasures?.items||{})){const e=item.thresholdEvent;if(!e)continue;const count=id==='ankoCreamSushi'?sushiCount(openedChests):items[id];
+    if(count>=e.count&&!playedEvents[e.id])pendingEvents[e.id]=true;
+    else if(id==='ankoCreamSushi')delete pendingEvents[e.id]}for(const id of Object.keys(playedEvents))delete pendingEvents[id];return {mazeEProgress:{player:integer(r.mazeEProgress?.player),npc:integer(r.mazeEProgress?.npc),pending:r.mazeEProgress?.pending===true,watched:r.mazeEProgress?.watched===true,trophy:r.mazeEProgress?.trophy===true},mazeG:XBMazeG.restore(r.mazeG),mobileIntroDone:r.mobileIntroDone===true,cooperationC:cooperationState(r.cooperationC),dungeonD:dungeonState(this.data,r.dungeonD),solvedPuzzles:flags(r.solvedPuzzles),gates:flags(r.gates),openedChests,items,playedEvents,pendingEvents,testSequence:integer(r.testSequence)}}
   readGOutcomes(){
    try{
     const history=JSON.parse(localStorage.getItem(this.gOutcomeKey)||'null');
@@ -83,7 +90,20 @@ window.XBProgress=(()=>{
   openEmpty(key){if(this.value.worldProgress.openedChests[key])return false;this.value.worldProgress.openedChests[key]=true;this.commit();return true}
   gateUnlocked(id){return this.value.worldProgress.gates[id]===true}
   unlockGate(id){if(this.gateUnlocked(id))return;this.value.worldProgress.gates[id]=true;this.commit()}
-  collect(key,item,quantity=1){const w=this.value.worldProgress,def=this.data.treasures.items[item];if(!def||w.openedChests[key]||quantity<1)return false;w.openedChests[key]=true;const before=w.items[item]||0;w.items[item]=integer(before+quantity);const e=def.thresholdEvent;let event=null;if(e&&before<e.count&&w.items[item]>=e.count&&!w.playedEvents[e.id]){w.pendingEvents[e.id]=true;event=e.id}this.commit();return {key,item,quantity,count:w.items[item],event}}
+  collect(key,item,quantity=1){
+   const w=this.value.worldProgress,def=this.data.treasures.items[item];
+   if(!def||w.openedChests[key]||quantity<1)return false;
+   const sushi=item==='ankoCreamSushi'&&sushiChests.includes(key);
+   const recorded=w.items[item]||0,before=sushi?sushiCount(w.openedChests):recorded;
+   w.openedChests[key]=true;w.items[item]=integer(recorded+quantity);
+   const count=sushi?sushiCount(w.openedChests):w.items[item],e=def.thresholdEvent;
+   let event=null;
+   if(e&&before<e.count&&count>=e.count&&!w.playedEvents[e.id]&&!w.pendingEvents[e.id]&&
+      (item!=='ankoCreamSushi'||sushi||this.development&&key.startsWith('_test.'))){
+    w.pendingEvents[e.id]=true;event=e.id;
+   }
+   this.commit();return {key,item,quantity,count,event};
+  }
   finishCollectionEvent(id){if(!this.value.worldProgress.pendingEvents[id])return;delete this.value.worldProgress.pendingEvents[id];this.value.worldProgress.playedEvents[id]=true;this.commit()}
   testCollect(item){if(!this.development)return false;const key='_test.'+(++this.value.worldProgress.testSequence);return this.collect(key,item,1)}
   snapshot(){
@@ -116,10 +136,7 @@ window.XBProgress=(()=>{
   eventAchievement(counter){
    const w=this.value.worldProgress;
    if(counter==='teleportAddict')return w.playedEvents['E:teleportAddict']?1:0;
-   if(counter==='aSushiComplete'){
-    const chests=(this.data.treasures.scenes.A?.chests||[]).filter(c=>c.item==='ankoCreamSushi');
-    return chests.length>=3&&chests.every(c=>w.openedChests['A:'+c.id])&&w.playedEvents['sushi-third']?1:0;
-   }
+   if(counter==='aSushiComplete')return sushiCount(w.openedChests)===sushiChests.length&&w.playedEvents['sushi-third']?1:0;
    if(counter==='memoryPerfect')return w.playedEvents['C-memory-perfect']?1:0;
    if(counter==='rescueBird')return w.dungeonD?.rescued?1:0;
    if(counter==='constructionBoth')return w.playedEvents['construction:F:complete']&&w.playedEvents['construction:H:complete']?1:0;
