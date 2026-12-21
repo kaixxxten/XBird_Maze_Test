@@ -97,7 +97,7 @@
   }
   function clearInput(){cancelBoundary();keys=[];touchDir=null;window.XBMobileUI?.clearTouch();document.querySelectorAll('[data-dir]').forEach(b=>b.classList.remove('active'))}
   function close(){if(state){state.speaker=null;state.expression=null}overlay.className='overlay';overlay.innerHTML='';sound?.stopText();sound?.stopPreview();clearInput();syncCommunication()}
-  function show(html,type=''){clearInput();overlay.className='overlay open '+type+((!type||state.phase==='final-confirm')&&['choice','quiz','final-confirm','c-command','c-memory-confirm'].includes(state.phase)?' shared-dialogue':'');overlay.innerHTML=html;const button=overlay.querySelector('button:not(:disabled)');button?.focus({preventScroll:true})}
+  function show(html,type=''){clearInput();overlay.className='overlay open '+type+(!type&&['choice','quiz','c-command','c-memory-confirm'].includes(state.phase)?' shared-dialogue':'');overlay.innerHTML=html;const button=overlay.querySelector('button:not(:disabled)');button?.focus({preventScroll:true})}
   function card(content){return '<div class="card">'+content+'</div>'}
   let partyBlockNotice=null;
   function partyBlockArea(){
@@ -209,19 +209,16 @@
     if(!loadedRegions.has(id))prepareRegion(id).catch(()=>{});
     const travelSession=session;later(async()=>{const moved=await enterRegion(id,arrival,followerArrival,{...options,partyTransition:true});if(session!==travelSession)return;if(moved===false&&['loading','transition'].includes(state.phase)){state.phase='explore';clearInput();updateHUD()}requestAnimationFrame(()=>requestAnimationFrame(()=>$('fade').classList.remove('active')))},450);return true;
   }
-  function backToHall(center=false){
+  function backToHall(fromClear=false){
     if(!transitionCheck())return false;
     const p=m.hallPortal;
-    const endingExit=!center&&['C','G'].includes(m.id);
-    if(endingExit&&persistent.snapshot().allFormalCleared)ending.returnRegion=m.id;
-    else if(development)ending.returnRegion=null;
-    if(endingExit&&ending.allClearReady()){
+    if(fromClear&&['C','G'].includes(m.id)&&ending.allClearReady()){
       // Arrive from the same portal with Ex already ahead; no visible actor swap.
       const gap=renderer.normalFollowDistance(D.regions.HUB)/D.regions.HUB.tileSize;
       const lead={x:p.arrival.x+gap*Math.sign(p.followerArrival.x-p.arrival.x),y:p.arrival.y+gap*Math.sign(p.followerArrival.y-p.arrival.y)};
       return travel('HUB',lead,p.arrival,{allClearArrival:m.id});
     }
-    return travel('HUB',center?null:p?.arrival,center?null:p?.followerArrival);
+    return travel('HUB',p?.arrival,p?.followerArrival);
   }
   function titleScreen(){
     show('<div class="card title-card"><h2>ふたり、迷宮。</h2><p class="subtitle">八つの通路。その先には？<br>大広間から、迷宮 A・B・C・D を探索しよう。</p><button class="primary" id="start">探索をはじめる</button><p class="title-note">方向キー / WASD ・ スマートフォンは方向ボタン</p><span class="title-sound-note">♪ サウンドON推奨</span></div>','title');
@@ -380,7 +377,7 @@
     progress[m.id].completed=true;talk(D.dialogue.clear,()=>{record('clear',{region:m.id});showClear()})
   }
   function showClear(){
-    state.phase='clear';show(card('<p class="label">REGION '+(m.hallPortal?.id||m.id)+' COMPLETE</p><h2>迷宮 '+(m.hallPortal?.id||m.id)+'、突破。</h2><p>出口にたどり着いた！'+(persistent.snapshot().allFormalCleared?'':'<br>大広間へ戻って、別の通路も探してみよう。')+'</p><div class="options"><button id="returnHall">大広間へ戻る</button><button id="continueExplore">探索を続ける</button></div>'),'clear');$('returnHall').onclick=()=>{if(backToHall()===false){close();state.phase='explore';state.exitConsumed=false;if(cooperation.active())cooperation.exitConsumed=false}};$('continueExplore').onclick=()=>{close();state.phase='explore'};
+    state.phase='clear';show(card('<p class="label">REGION '+(m.hallPortal?.id||m.id)+' COMPLETE</p><h2>迷宮 '+(m.hallPortal?.id||m.id)+'、突破。</h2><p>出口にたどり着いた！'+(persistent.snapshot().allFormalCleared?'':'<br>大広間へ戻って、別の通路も探してみよう。')+'</p><div class="options"><button id="returnHall">大広間へ戻る</button><button id="continueExplore">探索を続ける</button></div>'),'clear');$('returnHall').onclick=()=>{if(backToHall(true)===false){close();state.phase='explore';state.exitConsumed=false;if(cooperation.active())cooperation.exitConsumed=false}};$('continueExplore').onclick=()=>{close();state.phase='explore'};
   }
   function near(a,b,r){if(b.triggerWorld)return b.triggerMode==='feet-point'?E.contains(b.triggerWorld,a.x,a.y):E.overlap(E.footRect(m,a.x,a.y,a.id),b.triggerWorld);const p=E.center(b);return Math.hypot(a.x-p.x,a.y-p.y)<=r*T}
   function quizReady(p,stage){
@@ -698,7 +695,7 @@
       return;
     }
     if(records.open)return;
-    if(ending.roll||state.phase==='final-film'||state.phase==='final-confirm')return;
+    if(ending.roll||state.phase==='final-film')return;
     if(state?.phase==='g-code'){if(e.key==='Escape')$('gCancel')?.click();return}
     if(cooperation?.confirmationKey(e.key,e.repeat)){e.preventDefault();return}
     companions.activity(false);
@@ -978,7 +975,6 @@
       if(state.phase==='title')titleScreen();
       clearInput();throw error;
     }finally{persistent.commit=originalCommit}
-    ending.returnRegion=null;
     treasures.cancelContinuation();treasures.effects.clear();treasures.noticed.clear();renderer.cameraSnap=true;renderer.followCamera=null;
     close();$('fade').classList.remove('active');$('areaTag').classList.remove('show');persistent.commit(false);updateHUD();clearInput();saveAuto(true);
     if(previous.m.id!==id)releaseRegion(previous.m.id);

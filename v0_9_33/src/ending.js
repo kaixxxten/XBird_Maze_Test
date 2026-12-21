@@ -36,7 +36,7 @@ window.XBEnding=class {
    s.phase='explore';this.saveAllClear();
   }
   if(this.last!==s){this.last=s;this.inside=false;if(s.phase!=='final-film')document.body.classList.remove('ascending')}
-  if(this.roll||s.phase==='final-film'||s.phase==='final-confirm')return true;
+  if(this.roll||s.phase==='final-film')return true;
   if(!this.open&&this.unlocked&&s.phase==='explore'&&!c.active&&this.partyReady()){
    if(this.hallFrame!==s){this.hallFrame=s;return false}
    s.phase='final-film';
@@ -59,13 +59,6 @@ window.XBEnding=class {
  secondEDWatched(){return this.flags.allClearScene===true||this.flags['E:escapeScene']===true}
  allClearReady(){
   return this.store.snapshot().allFormalCleared&&this.firstEDWatched()&&!this.secondEDWatched();
- }
- stairEnding(){
-  const progress=this.store.snapshot(),ids=this.store.data.exploration.phaseOneRegionIds;
-  if(!ids.every(id=>progress.completed[id]===true))return null;
-  if(!this.firstEDWatched())return 'first';
-  if(!progress.allFormalCleared)return 'replay-first';
-  return this.secondEDWatched()?'replay':'second';
  }
  startRouteAllClear(region){
   const s=this.state(),E=this.E,m=this.hub,c=this.camera;
@@ -151,63 +144,6 @@ window.XBEnding=class {
   });
   return true;
  }
- startAllClearLegacy(){
-  const s=this.state(),E=this.E,m=this.hub,c=this.camera;
-  const pair=['ex','bird'].map(id=>[s.leader,s.follower].find(p=>p.id===id));
-  const original=pair.map(p=>({x:p.x,y:p.y,dir:p.dir}));
-  const ready=[{x:1530,y:850},{x:1530,y:1040}],top=[{x:1530,y:150},{x:1530,y:340}];
-  const speed=m.tileSize/(m.movement?.stepSeconds||.1);
-  const path=(actor,from,to,other)=>{
-   const route=E.worldRoute(m,{...actor,...from},[to],true,[actor.id],{allowLinks:false,avoidActors:[other]});
-   return route.length?[from,...route.map(n=>n.world)]:null;
-  };
-  const paths=[path(pair[0],original[0],ready[0],pair[1]),
-    path(pair[1],original[1],ready[1],{...pair[0],...ready[0]})];
-  if(paths.some(p=>!p)){c.record('all-clear-route-unavailable');this.allClearAttempt=s;return false}
-  // Parallel running preserves the existing separation on this straight stairway.
-  if(!E.segmentAllowed(m,ready[0],top[0],'ex',true)||
-     !E.segmentAllowed(m,ready[1],top[1],'bird',true)){
-   c.record('all-clear-stairs-unavailable');this.allClearAttempt=s;return false;
-  }
-  const length=points=>points.slice(1).reduce((sum,p,i)=>sum+Math.hypot(p.x-points[i].x,p.y-points[i].y),0);
-  const move=(actor,points,t,elapsed,running=false)=>{
-   let left=length(points)*t,q=points.at(-1);
-   for(let i=1;i<points.length;i++){
-    const a=points[i-1],b=points[i],distance=Math.hypot(b.x-a.x,b.y-a.y);
-    if(left<=distance){const u=distance?left/distance:1;q={x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u};break}
-    left-=distance;
-   }
-   const dx=q.x-actor.x,dy=q.y-actor.y;
-   if(dx||dy)actor.dir=Math.abs(dx)>Math.abs(dy)?(dx>0?2:1):(dy>0?0:3);
-   E.animate(actor,Math.max(0,elapsed-(actor.filmTime||0))*(running?XB_ALL_CLEAR_RUN_RATE:1),!!(dx||dy),this.C);
-   actor.filmTime=elapsed;Object.assign(actor,q);
-   c.center={x:(pair[0].x+pair[1].x)/2,y:(pair[0].y+pair[1].y)/2};
-  };
-  this.allClearReturn={state:s,pair,original};
-  s.phase='final-film';s.step=null;s.autoPath=[];this.clearInput();this.stopActors();
-  this.companions.clearIdle();this.companions.endApproach();this.companions.bubbles.clear();
-  const steps=paths.map((points,i)=>c.hold(length(points)/speed,{
-   label:'all-clear-position-'+pair[i].id,easing:'linear',
-   onStart:()=>{pair[i].filmTime=0},
-   onUpdate:(t,e)=>move(pair[i],points,t,e)
-  }));
-  const lines=window.XB_DATA.regions.E.exitDialogue;
-  c.play('all-clear-position',steps,()=>{
-   pair.forEach(p=>{p.dir=3;delete p.filmTime});
-   this.talk([lines[5]],()=>{
-    this.talk([lines[6]],()=>this.runAllClear(pair,ready,top,move,speed));
-   });
-  });
-  return true;
- }
- runAllClear(pair,ready,top,move,speed){
-  const c=this.camera,s=this.state(),duration=(ready[0].y-top[0].y)/(speed*XB_ALL_CLEAR_RUN_RATE);
-  s.phase='final-film';this.clearInput();document.body.classList.add('ascending');
-  c.play('all-clear-stairs',[
-   c.hold(duration,{easing:'linear',onStart:()=>{pair.forEach(p=>p.filmTime=0);this.sound.walk()},
-    onUpdate:(t,e)=>pair.forEach((p,i)=>move(p,[ready[i],top[i]],t,e,true))})
-  ],()=>{this.sound.fadeExit(.9);this.showAllClear()});
- }
  showAllClear(){
   const canvas=document.createElement('canvas');canvas.id='creditsFilm';canvas.style.background='transparent';
   document.body.append(canvas);this.roll={canvas,time:0,allClear:true};
@@ -225,24 +161,21 @@ window.XBEnding=class {
   c.globalAlpha=1;
   if(r.time>=1.8&&!r.done){
    r.done=true;
-   if(!this.replay){
-    this.flags.allClearScene=true;this.flags['E:escapeScene']=true;delete this.flags['E:sharedPending'];
-    const region=this.allClearReturn.region;if(region)this.flags['allClearRoute:'+region]=true;
-    delete this.allClearReturn.state.allClearArrival;
-    this.store.commit();
-   }
    const saved=this.allClearReturn;
-   saved.pair.forEach((p,i)=>{Object.assign(p,saved.original[i]);delete p.filmTime;p.moving=false});
+   this.flags.allClearScene=true;this.flags['E:escapeScene']=true;delete this.flags['E:sharedPending'];
+   this.flags['allClearRoute:'+saved.region]=true;
+   delete saved.state.allClearArrival;
+   this.store.commit();
+   saved.pair.forEach((p,i)=>{Object.assign(p,saved.original[i]);p.moving=false});
    this.camera.cancel(true);this.resetTrail();this.clearInput();
-   if(!this.replay){this.roll=null;saved.state.phase='explore';this.saveAllClear();}
+   this.roll=null;saved.state.phase='explore';this.saveAllClear();
    this.roll=r;saved.state.phase='final-film';
    const box=document.createElement('div');box.id='endingReturn';
    box.innerHTML='<button>大広間へ戻る</button>';document.body.append(box);
    box.append(this.surveyLink());box.querySelector('button').onclick=()=>{
     box.remove();cv.remove();this.roll=null;
-    if(this.replay){this.allClearReturn=null;this.finishReplay();return;}
     const saved=this.allClearReturn;
-    saved.pair.forEach((p,i)=>{Object.assign(p,saved.original[i]);delete p.filmTime;p.moving=false});
+    saved.pair.forEach((p,i)=>{Object.assign(p,saved.original[i]);p.moving=false});
     this.allClearReturn=null;document.body.classList.remove('ascending');
     document.querySelector('.shell').inert=false;this.camera.cancel(true);this.stopActors();this.resetTrail();
     this.clearInput();this.sound.stopSE();this.sound.exitSilenced=false;
@@ -276,62 +209,22 @@ window.XBEnding=class {
   // The upper steps are crossed by the ending film, not by ordinary input.
   return this.open&&to.y<=from.y&&to.y<passage.y+220&&this.E.contains(passage,to.x,to.y);
  }
- requestNorth(){return this.state().region==='HUB'&&this.state().phase==='explore'&&this.exit(true)}
- exit(retry=false){
+ requestNorth(){return this.state().region==='HUB'&&this.state().phase==='explore'&&this.exit()}
+ exit(){
   const s=this.state();
   if(s.region!=='HUB')return false;
   const inside=()=>this.E.contains(this.cfg.trigger,this.state().leader.x,this.state().leader.y);
   if(!this.open||!inside()){this.inside=false;return false}
-  if(this.camera.active||!['explore','auto'].includes(s.phase))return false;
-  const mode=this.stairEnding();
-  if(!mode||this.inside&&(mode!=='first'||!retry))return false;
+  if(this.camera.active||this.inside||!['explore','auto'].includes(s.phase))return false;
   if(!this.transitionCheck(inside))return true;
-  this.last=s;this.inside=true;s.phase='final-confirm';s.autoPath=[];this.stopActors();
-  if(mode==='replay'||mode==='replay-first'){this.replayMenu(mode==='replay-first');return true;}
-  if(mode==='second'){
-   this.clearInput();
-   if(!this.stageStairAllClear(this.returnRegion||'G'))s.phase='explore';
-   return true;
-  }
-  this.show(this.card('<h2>迷宮から脱出しますか？</h2><div class="options"><button id="escapeYes">はい</button><button id="escapeNo">いいえ</button></div>'),'info');
-  document.getElementById('escapeNo').onclick=()=>{this.close();this.clearInput();s.step=null;s.autoPath=[];s.lastMoveDir=null;this.resetTrail();s.phase='explore'};
-  document.getElementById('escapeYes').onclick=()=>{
-   this.close();if(!this.transitionCheck()){s.phase='explore';this.inside=false;return}
-   this.depart();
-  };
-  return true;
- }
- replayMenu(firstOnly=false){
-  const s=this.state();
-  const title=firstOnly?'最初のエンディングを見ますか？':'どちらのエンディングを見ますか？';
-  const second=firstOnly?'':'<button id="replaySecond">二度目のエンディング</button>';
-  this.show(this.card('<h2>'+title+'</h2><div class="options"><button id="replayFirst">最初のエンディング</button>'+second+'<button id="replayBack">戻る</button></div>'),'info');
-  const leave=()=>{this.close();s.step=null;s.lastMoveDir=null;s.phase='explore';this.resetTrail();};
-  const play=mode=>{
-   if(!this.transitionCheck()){leave();return;}
-   this.close();
+  this.last=s;this.inside=true;s.autoPath=[];
+  const replay=this.firstEDWatched();
+  if(replay){
    const pair=[s.leader,s.follower],original=pair.map(({x,y,dir})=>({x,y,dir}));
    this.replay={state:s,pair,original};
-   if(mode==='first'){this.depart(true);return;}
-   const region=['C','E','G'].find(id=>this.flags['allClearRoute:'+id])||'G';
-   if(!this.stageStairAllClear(region))this.finishReplay();
-  };
-  document.getElementById('replayFirst').onclick=()=>play('first');
-  if(!firstOnly)document.getElementById('replaySecond').onclick=()=>play('second');
-  document.getElementById('replayBack').onclick=leave;
- }
- stageStairAllClear(region){
-  const {leader,follower}=this.state(),pair=[leader,follower];
-  const original=pair.map(({x,y,dir})=>({x,y,dir}));
-  const portal=this.hub.portals.find(p=>p.destination===region);
-  if(portal?.arrival&&portal.followerArrival){
-   const ex=pair.find(p=>p.id==='ex'),bird=pair.find(p=>p.id==='bird');
-   const a=this.E.center(portal.arrival,this.hub),b=this.E.center(portal.followerArrival,this.hub),gap=this.renderer.normalFollowDistance(this.hub);
-   Object.assign(bird,a);Object.assign(ex,{x:a.x+Math.sign(b.x-a.x)*gap,y:a.y+Math.sign(b.y-a.y)*gap});
-   if(this.startRouteAllClear(region))return true;
-   pair.forEach((p,i)=>Object.assign(p,original[i]));
   }
-  return this.startAllClearLegacy();
+  this.depart(replay);
+  return true;
  }
  finishReplay(){
   const {state,pair,original}=this.replay;
@@ -343,7 +236,9 @@ window.XBEnding=class {
  }
  clipStairActor(ctx,bounds){
   const owner=this.camera.active?.owner;
-  if(!this.open||!owner||!(owner==='ascent'||owner==='all-clear-stairs'||/^all-clear-[CEG]-run$/.test(owner)))return;
+  // The white card takes over after the last run frame, when the camera no longer owns the shot.
+  const ascending=owner==='ascent'||owner==='all-clear-C-run'||owner==='all-clear-G-run'||(this.roll?.allClear&&!this.roll.done);
+  if(!this.open||!ascending)return;
   // The lower edge of the overhead lintel is above the first stair tread.
   const left=1330, right=1730, bottom=58;
   if(bounds.y>=bottom||bounds.x>=right||bounds.x+bounds.width<=left)return;

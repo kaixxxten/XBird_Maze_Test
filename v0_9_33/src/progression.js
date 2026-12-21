@@ -39,7 +39,7 @@ window.XBProgress=(()=>{
   const sushiCount=opened=>sushiChests.filter(key=>opened[key]===true).length;
 
   class Store{
-  constructor(data,dev=false){this.data=data;this.key=data.achievements.storageKey+(dev?'.development':'');this.development=dev;this.unlockKey=this.key+'.unlocked.v1';this.durableUnlocks={};this.worldKey=this.key+'.world.v1';this.dungeonKey=this.key+'.dungeon-D.v1';this.gOutcomeKey=this.key+'.g-outcome.v1';this.listeners=[];this.notifiers=[];this.storageAvailable=true;
+  constructor(data,dev=false){this.data=data;this.key=data.achievements.storageKey+(dev?'.development':'');this.development=dev;this.unlockKey=this.key+'.unlocked.v1';this.durableUnlocks={};this.worldKey=this.key+'.world.v1';this.dungeonKey=this.key+'.dungeon-D.v1';this.listeners=[];this.notifiers=[];this.storageAvailable=true;
    let saved=null;try{saved=JSON.parse(localStorage.getItem(this.key)||'null');const world=JSON.parse(localStorage.getItem(this.worldKey)||'null');if(world)saved={...saved,worldProgress:world};const dungeon=JSON.parse(localStorage.getItem(this.dungeonKey)||'null');if(dungeon)saved={...saved,worldProgress:{...saved?.worldProgress,dungeonD:dungeon}}}catch{this.storageAvailable=false}this.value=this.sanitize(saved);this.commit(false);
   }
   sanitize(raw){const ids=this.data.exploration.regionIds,valid=this.data.achievements.behaviorIds,r=raw&&typeof raw==='object'?raw:{};
@@ -51,11 +51,11 @@ window.XBProgress=(()=>{
     if(r.escaped===true)flags.northStairs=true;
    }
    if(r.completed?.G===true&&!flags['G:afterFirstEscape']&&!flags['G:beforeFirstEscape'])flags['G:clearOrderUnknown']=true;
-   if(!this.development&&this.data.exploration.finalExit.enabled){
-    const outcome=this.readGOutcomes()[world.dungeonD?.runId];
-    if(outcome==='played')flags.allClearScene=flags['E:escapeScene']=true;
-    if(outcome==='before')flags['G:beforeFirstEscape']=true;
-    if(outcome==='unknown')flags['G:clearOrderUnknown']=true;
+   // Old releases could copy a later ED2 win into an earlier save of the same run.
+   // A genuine ED2 always required G; preserve completion from historically valid saves.
+   if(this.data.exploration.finalExit.enabled&&r.completed?.G!==true){
+    delete flags.allClearScene;
+    delete flags['E:escapeScene'];
    }
    return {schema:1,worldProgress:world,readDialogues:Object.fromEntries((this.data.progressDialogue?.stages||[]).filter(d=>r.readDialogues?.[d.id]===true).map(d=>[d.id,true])),completed:Object.fromEntries(ids.filter(id=>r.completed?.[id]===true).map(id=>[id,true])),counters,seenBehaviors:[...new Set((Array.isArray(r.seenBehaviors)?r.seenBehaviors:[]).filter(id=>valid.includes(id)))],unlocked:this.sanitizeUnlocks(r.unlocked),escaped:r.escaped===true,collapsed:typeof r.collapsed==='boolean'?r.collapsed:null};
   }
@@ -64,26 +64,6 @@ window.XBProgress=(()=>{
    playedEvents['v52:layout']=true;for(const [id,item]of Object.entries(this.data.treasures?.items||{})){const e=item.thresholdEvent;if(!e)continue;const count=id==='ankoCreamSushi'?sushiCount(openedChests):items[id];
     if(count>=e.count&&!playedEvents[e.id])pendingEvents[e.id]=true;
     else if(id==='ankoCreamSushi')delete pendingEvents[e.id]}for(const id of Object.keys(playedEvents))delete pendingEvents[id];return {mazeEProgress:{player:integer(r.mazeEProgress?.player),npc:integer(r.mazeEProgress?.npc),pending:r.mazeEProgress?.pending===true,watched:r.mazeEProgress?.watched===true,trophy:r.mazeEProgress?.trophy===true},mazeG:XBMazeG.restore(r.mazeG),mobileIntroDone:r.mobileIntroDone===true,cooperationC:cooperationState(r.cooperationC),dungeonD:dungeonState(this.data,r.dungeonD),solvedPuzzles:flags(r.solvedPuzzles),gates:flags(r.gates),openedChests,items,playedEvents,pendingEvents,testSequence:integer(r.testSequence)}}
-  readGOutcomes(){
-   try{
-    const history=JSON.parse(localStorage.getItem(this.gOutcomeKey)||'null');
-    if(history&&typeof history==='object'&&!Array.isArray(history))return history;
-   }catch{}
-   return {};
-  }
-  rememberGOutcome(){
-   if(this.development||!this.data.exploration.finalExit.enabled)return;
-   const {dungeonD,playedEvents:flags}=this.value.worldProgress,runId=dungeonD?.runId;
-   if(typeof runId!=='string'||!/^[0-9a-f-]{36}$/i.test(runId))return;
-   const status=flags.allClearScene||flags['E:escapeScene']?'played':
-     flags['G:beforeFirstEscape']?'before':flags['G:clearOrderUnknown']?'unknown':null;
-   if(!status||this.lastGOutcome?.runId===runId&&this.lastGOutcome.status===status)return;
-   // Changing slots cannot undo a completed film or grant eligibility retroactively.
-   const history=this.readGOutcomes(),previous=history[runId];
-   const outcome=previous==='played'||status==='played'?'played':previous==='before'||status==='before'?'before':'unknown';
-   if(previous!==outcome)localStorage.setItem(this.gOutcomeKey,JSON.stringify({...history,[runId]:outcome}));
-   this.lastGOutcome={runId,status};
-  }
   solvePuzzle(region,stage){const key=region+':'+stage;if(this.value.worldProgress.solvedPuzzles[key])return;this.value.worldProgress.solvedPuzzles[key]=true;this.commit()}
   saveDungeon(state){this.value.worldProgress.dungeonD=state;this.commit()}
   startNewRun(){const counters=this.value.counters;this.value={...this.value,worldProgress:this.sanitizeWorld(null),completed:{},readDialogues:{},escaped:false};counters.exWrongStreak=0;this.commit()}
@@ -145,7 +125,7 @@ window.XBProgress=(()=>{
   commit(notify=true){const stored=this.syncUnlocks(),newly=[];for(const a of this.data.achievements.achievements){const c=a.condition,n=c.counter==='taiyaki'?XBMazeG.ids.filter(id=>this.value.worldProgress.mazeG.caught[id]).length:c.counter==='behaviors'?this.value.seenBehaviors.length:this.eventAchievement(c.counter);if(a.enabled&&!this.value.unlocked[a.id]&&n>=c.atLeast){this.value.unlocked[a.id]=new Date().toISOString();newly.push(a)}}
    this.durableUnlocks={...this.value.unlocked};
    try{if(Object.keys(this.durableUnlocks).some(id=>stored[id]!==this.durableUnlocks[id]))localStorage.setItem(this.unlockKey,JSON.stringify(this.durableUnlocks));
-   if(this.value.worldProgress.dungeonD)localStorage.setItem(this.dungeonKey,JSON.stringify(this.value.worldProgress.dungeonD));localStorage.setItem(this.worldKey,JSON.stringify(this.value.worldProgress));localStorage.setItem(this.key,JSON.stringify(this.value));this.rememberGOutcome();this.storageAvailable=true}catch{this.storageAvailable=false}
+   if(this.value.worldProgress.dungeonD)localStorage.setItem(this.dungeonKey,JSON.stringify(this.value.worldProgress.dungeonD));localStorage.setItem(this.worldKey,JSON.stringify(this.value.worldProgress));localStorage.setItem(this.key,JSON.stringify(this.value));this.storageAvailable=true}catch{this.storageAvailable=false}
    for(const fn of this.listeners)fn(this.snapshot());if(notify)for(const a of newly)for(const fn of this.notifiers)fn(a);return newly;
   }
   seeBehavior(id){if(!this.data.achievements.behaviorIds.includes(id)||this.value.seenBehaviors.includes(id))return;this.value.seenBehaviors.push(id);this.commit()}
