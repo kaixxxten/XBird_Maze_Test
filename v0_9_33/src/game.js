@@ -183,8 +183,11 @@
     if(id!=='HUB'&&D.regions[id].gate?.persistent)progress[id].gateOpen=persistent.gateUnlocked(id);
     hallProgress=null;hallProgressAttempt=null;
     lastAutoAt=-Infinity;const oldRegion=m.id;if(oldRegion==='E'&&id!=='E')mazeE.leave();if(oldRegion==='G'&&id!=='G')mazeG.leave();treasures?.cancelContinuation();m=D.regions[id];T=m.tileSize;renderer.setRegion(m);renderer.quizFloorCache.clear();if(oldRegion!==id)releaseRegion(oldRegion);
+    const allClearArrival=id==='HUB'&&ending.allClearReady()?options.allClearArrival:null;
+    if(allClearArrival)selectedLeader='ex';
     const p=arrival||m.spawn,f=followerArrival||m.followerSpawn,leaderId=selectedLeader;
-    state={region:id,phase:id==='HUB'&&development&&ending.testAllClearRoute===ending.returnRegion&&ending.returnRegion&&ending.allClearReady()?'all-clear-arrival':'explore',leader:person(leaderId,p),follower:person(leaderId==='ex'?'bird':'ex',f),trail:[E.center(p),E.center(f)],step:null,chosen:id==='HUB'||id==='G'||m.construction||m.choice||m.storyGate?null:selectedLeader,branchStarted:false,choicePassed:[],quizPassed:m.quizStages.filter(q=>q.persistent&&persistent.value.worldProgress.solvedPuzzles[id+':'+q.stageId]).map(q=>q.stageId),gateOpen:id==='HUB'?false:progress[id].gateOpen,autoPath:[],maskOn};
+    state={region:id,phase:allClearArrival?'all-clear-arrival':'explore',leader:person(leaderId,p),follower:person(leaderId==='ex'?'bird':'ex',f),trail:[E.center(p),E.center(f)],step:null,chosen:id==='HUB'||id==='G'||m.construction||m.choice||m.storyGate?null:selectedLeader,branchStarted:false,choicePassed:[],quizPassed:m.quizStages.filter(q=>q.persistent&&persistent.value.worldProgress.solvedPuzzles[id+':'+q.stageId]).map(q=>q.stageId),gateOpen:id==='HUB'?false:progress[id].gateOpen,autoPath:[],maskOn};
+    if(allClearArrival)state.allClearArrival=allClearArrival;
     if(!m.storyGate&&m.gate?.persistent&&!state.gateOpen&&m.quizStages.length&&m.quizStages.every(q=>state.quizPassed.includes(q.stageId)))state.pendingGateOpening=true;
     resetTrail(null,id!=='C');if(id!=='HUB'){state.leader.dir=m.spawnDirection??3;state.follower.dir=m.spawnDirection??3}
     if(id==='HUB'&&arrival&&['C','E'].includes(D.regions[oldRegion].hallPortal?.id)){
@@ -198,24 +201,25 @@
     }
     close();dungeon?.onEnter(id,options);cooperation?.onEnter(id,options);mazeG.onEnter(id);if(id==='E')mazeE.enter();updateHUD();record('region-enter',{id,leader:state.leader.id});area(m.name);
   }
-  function travel(id,arrival=null,followerArrival=null){if(!XBOnline.allowed(id)){toast('この先はテスト版では探索できません。');return false;}
+  function travel(id,arrival=null,followerArrival=null,options={}){if(!XBOnline.allowed(id)){toast('この先はテスト版では探索できません。');return false;}
     if(!dungeon?.canLeave()){toast('先にバードを救出してください。');return false}
     if(!transitionCheck())return false;
     state.phase='transition';close();$('fade').classList.add('active');record('travel',{from:m.id,to:id});
     // Start the same deduplicated request during the fade. enterRegion owns retry UI.
     if(!loadedRegions.has(id))prepareRegion(id).catch(()=>{});
-    const travelSession=session;later(async()=>{const moved=await enterRegion(id,arrival,followerArrival,{partyTransition:true});if(session!==travelSession)return;if(moved===false&&['loading','transition'].includes(state.phase)){state.phase='explore';clearInput();updateHUD()}requestAnimationFrame(()=>requestAnimationFrame(()=>$('fade').classList.remove('active')))},450);return true;
+    const travelSession=session;later(async()=>{const moved=await enterRegion(id,arrival,followerArrival,{...options,partyTransition:true});if(session!==travelSession)return;if(moved===false&&['loading','transition'].includes(state.phase)){state.phase='explore';clearInput();updateHUD()}requestAnimationFrame(()=>requestAnimationFrame(()=>$('fade').classList.remove('active')))},450);return true;
   }
   function backToHall(center=false){
     if(!transitionCheck())return false;
     const p=m.hallPortal;
-    if(!center&&['C','G'].includes(m.id)&&persistent.snapshot().allFormalCleared)ending.returnRegion=m.id;
+    const endingExit=!center&&['C','G'].includes(m.id);
+    if(endingExit&&persistent.snapshot().allFormalCleared)ending.returnRegion=m.id;
     else if(development)ending.returnRegion=null;
-    if(development&&ending.testAllClearRoute===m.id&&ending.returnRegion&&ending.allClearReady()){
+    if(endingExit&&ending.allClearReady()){
       // Arrive from the same portal with Ex already ahead; no visible actor swap.
       const gap=renderer.normalFollowDistance(D.regions.HUB)/D.regions.HUB.tileSize;
       const lead={x:p.arrival.x+gap*Math.sign(p.followerArrival.x-p.arrival.x),y:p.arrival.y+gap*Math.sign(p.followerArrival.y-p.arrival.y)};
-      selectedLeader='ex';return travel('HUB',lead,p.arrival);
+      return travel('HUB',lead,p.arrival,{allClearArrival:m.id});
     }
     return travel('HUB',center?null:p?.arrival,center?null:p?.followerArrival);
   }
@@ -369,14 +373,11 @@
   function clearGame(){
     if(!transitionCheck())return false;
     if(m.id==='E'&&mazeE.exit())return;
-    const sharedExit=!XBOnline.limited&&(m.id==='C'||m.id==='G');
-    const finish=()=>{if(!sharedExit||!ending.playSharedExit(m,D.regions.E.exitDialogue,finishDialogue,showClear))showClear()};
-    if(persistent.value.completed[m.id]){record('exit-revisit',{region:m.id});finish();return}
+    if(persistent.value.completed[m.id]){record('exit-revisit',{region:m.id});showClear();return}
     if(dungeon?.clear())return;
     sound.play('clear');
-    if(sharedExit)ending.queueSharedExit(m.id);
     persistent.complete(m.id,maskOn);
-    progress[m.id].completed=true;talk(D.dialogue.clear,()=>{record('clear',{region:m.id});finish()})
+    progress[m.id].completed=true;talk(D.dialogue.clear,()=>{record('clear',{region:m.id});showClear()})
   }
   function showClear(){
     state.phase='clear';show(card('<p class="label">REGION '+(m.hallPortal?.id||m.id)+' COMPLETE</p><h2>迷宮 '+(m.hallPortal?.id||m.id)+'、突破。</h2><p>出口にたどり着いた！'+(persistent.snapshot().allFormalCleared?'':'<br>大広間へ戻って、別の通路も探してみよう。')+'</p><div class="options"><button id="returnHall">大広間へ戻る</button><button id="continueExplore">探索を続ける</button></div>'),'clear');$('returnHall').onclick=()=>{if(backToHall()===false){close();state.phase='explore';state.exitConsumed=false;if(cooperation.active())cooperation.exitConsumed=false}};$('continueExplore').onclick=()=>{close();state.phase='explore'};
@@ -530,7 +531,7 @@
     if(state.phase==='explore'&&state.step?.spacingLeaderBlocked){const direction=touchDir||keys.at(-1),step=state.step,dx=step.leadTo.x-step.leadFrom.x,dy=step.leadTo.y-step.leadFrom.y,current=Math.abs(dx)>Math.abs(dy)?(dx>0?'right':'left'):(dy>0?'down':'up');if(!direction||direction!==current)cancelContactStep()}
     if(m.id==='E')mazeE.tick(dt);
     if(m.id==='G'&&mazeG.tick(dt))return;
-    if(cooperation?.update(dt))return;if(dungeon?.update(dt))return;if(camera.active){if(camera.active.owner!=='EG-handhold-run')stopActors();return;}
+    if(cooperation?.update(dt))return;if(dungeon?.update(dt))return;if(camera.active){stopActors();return;}
     if(state.phase==='hall-progress-position'){advanceHallProgress(dt);return}
     if(hallProgress?.ready&&state.phase==='explore'){
       if(keys.length||touchDir||state.step||companions.blocksParty()||companions.approach||companions.idleSleep)releaseHallProgress();
