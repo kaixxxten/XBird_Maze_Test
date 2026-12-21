@@ -48,7 +48,7 @@ window.XBEnding=class {
    return true;
   }
   const fade=document.getElementById('fade');
-  if(this.open&&this.allClearReady()&&s.phase==='explore'&&!c.active&&this.partyReady()&&
+  if(this.store.development&&this.returnRegion&&this.open&&this.allClearReady()&&s.phase==='explore'&&!c.active&&this.partyReady()&&
      !fade.classList.contains('active')&&Number(getComputedStyle(fade).opacity)<=.01&&this.allClearAttempt!==s){
    if(this.allClearHallFrame!==s){this.allClearHallFrame=s;return false}
    return this.startAllClear();
@@ -56,11 +56,19 @@ window.XBEnding=class {
   return false;
  }
 
+ firstEDWatched(){return this.store.value.escaped===true&&this.flags.staffFinished===true}
+ secondEDWatched(){return this.flags.allClearScene===true||this.flags['E:escapeScene']===true}
  allClearReady(){
-  const {completed,escaped}=this.store.value,flags=this.flags;
-  if(!escaped||!flags.staffFinished||!completed.E||!completed.G||flags['E:escapeScene']||flags.allClearScene)return false;
-  if(this.store.development&&this.testAllClearRoute==='C')return completed.C===true;
-  return flags['G:afterFirstEscape']===true&&!flags['G:beforeFirstEscape']&&!flags['G:clearOrderUnknown'];
+  return this.store.snapshot().allFormalCleared&&this.firstEDWatched()&&!this.secondEDWatched();
+ }
+ stairEnding(){
+  const progress=this.store.snapshot();
+  if(!this.firstEDWatched()){
+   const ids=this.store.data.exploration.phaseOneRegionIds;
+   return ids.every(id=>progress.completed[id]===true)?'first':null;
+  }
+  if(!progress.allFormalCleared)return null;
+  return this.secondEDWatched()?'replay':'second';
  }
  startAllClear(){
   if(['C','E','G'].includes(this.returnRegion))return this.startRouteAllClear(this.returnRegion);
@@ -279,11 +287,16 @@ window.XBEnding=class {
   const s=this.state(),p=s.leader;
   if(s.region!=='HUB')return false;
   if(!this.open||!this.E.contains(this.cfg.trigger,p.x,p.y)){this.inside=false;return false}
-  const unlocked=this.store.value.escaped&&this.flags.staffFinished;
-  if(this.inside&&(unlocked||!retry))return false;
+  const mode=this.stairEnding();
+  if(!mode||this.inside&&(mode!=='first'||!retry))return false;
   if(!this.transitionCheck(()=>this.E.contains(this.cfg.trigger,p.x,p.y)))return true;
   this.last=s;this.inside=true;s.phase='final-confirm';s.autoPath=[];this.stopActors();
-  if(unlocked){this.replayMenu();return true;}
+  if(mode==='replay'){this.replayMenu();return true;}
+  if(mode==='second'){
+   this.clearInput();
+   if(!this.stageStairAllClear(this.returnRegion||'G'))s.phase='explore';
+   return true;
+  }
   this.show(this.card('<h2>迷宮から脱出しますか？</h2><div class="options"><button id="escapeYes">はい</button><button id="escapeNo">いいえ</button></div>'),'info');
   document.getElementById('escapeNo').onclick=()=>{this.close();this.clearInput();s.step=null;s.autoPath=[];s.lastMoveDir=null;this.resetTrail();s.phase='explore'};
   document.getElementById('escapeYes').onclick=()=>{
@@ -293,10 +306,8 @@ window.XBEnding=class {
   return true;
  }
  replayMenu(){
-  const s=this.state(),second=this.flags.allClearScene||this.flags['E:escapeScene'];
-  const title=second?'どちらのエンディングを見ますか？':'最初のエンディングを見ますか？';
-  this.show(this.card('<h2>'+title+'</h2><div class="options"><button id="replayFirst">最初のエンディング</button>'+
-   (second?'<button id="replaySecond">二度目のエンディング</button>':'')+'<button id="replayBack">戻る</button></div>'),'info');
+  const s=this.state();
+  this.show(this.card('<h2>どちらのエンディングを見ますか？</h2><div class="options"><button id="replayFirst">最初のエンディング</button><button id="replaySecond">二度目のエンディング</button><button id="replayBack">戻る</button></div>'),'info');
   const leave=()=>{this.close();s.step=null;s.lastMoveDir=null;s.phase='explore';this.resetTrail();};
   const play=mode=>{
    if(!this.transitionCheck()){leave();return;}
@@ -305,18 +316,24 @@ window.XBEnding=class {
    this.replay={state:s,pair,original};
    if(mode==='first'){this.depart(true);return;}
    const region=['C','E','G'].find(id=>this.flags['allClearRoute:'+id])||'G';
-   const portal=this.hub.portals.find(p=>p.destination===region);
-   if(portal?.arrival&&portal.followerArrival){
-    const ex=pair.find(p=>p.id==='ex'),bird=pair.find(p=>p.id==='bird');
-    const a=this.E.center(portal.arrival,this.hub),b=this.E.center(portal.followerArrival,this.hub),gap=this.renderer.normalFollowDistance(this.hub);
-    Object.assign(bird,a);Object.assign(ex,{x:a.x+Math.sign(b.x-a.x)*gap,y:a.y+Math.sign(b.y-a.y)*gap});
-    if(this.startRouteAllClear(region))return;
-   }
-   this.finishReplay();
+   if(!this.stageStairAllClear(region))this.finishReplay();
   };
   document.getElementById('replayFirst').onclick=()=>play('first');
-  if(second)document.getElementById('replaySecond').onclick=()=>play('second');
+  document.getElementById('replaySecond').onclick=()=>play('second');
   document.getElementById('replayBack').onclick=leave;
+ }
+ stageStairAllClear(region){
+  const {leader,follower}=this.state(),pair=[leader,follower];
+  const original=pair.map(({x,y,dir})=>({x,y,dir}));
+  const portal=this.hub.portals.find(p=>p.destination===region);
+  if(portal?.arrival&&portal.followerArrival){
+   const ex=pair.find(p=>p.id==='ex'),bird=pair.find(p=>p.id==='bird');
+   const a=this.E.center(portal.arrival,this.hub),b=this.E.center(portal.followerArrival,this.hub),gap=this.renderer.normalFollowDistance(this.hub);
+   Object.assign(bird,a);Object.assign(ex,{x:a.x+Math.sign(b.x-a.x)*gap,y:a.y+Math.sign(b.y-a.y)*gap});
+   if(this.startRouteAllClear(region))return true;
+   pair.forEach((p,i)=>Object.assign(p,original[i]));
+  }
+  return this.startAllClearLegacy();
  }
  finishReplay(){
   const {state,pair,original}=this.replay;
@@ -326,12 +343,22 @@ window.XBEnding=class {
   this.inside=true;document.body.classList.remove('ascending','credits-mode');document.querySelector('.shell').inert=false;
   this.sound.stopSE();this.sound.setTrack(null);this.sound.exitSilenced=false;this.sound.setScene('HUB');
  }
- clipStairActor(ctx,actor){
+ stairActorOpacity(actor){
   const area=this.cfg.passage;
-  if(!this.open||actor.x<area.x||actor.x>area.x+area.width||actor.y>area.y+area.height)return;
-  // The upper stair lip covers each sprite as it passes behind the exit.
-  const lip=150;
-  ctx.beginPath();ctx.rect(0,lip,this.hub.worldWidth,this.hub.worldHeight-lip);ctx.clip();
+  if(!this.open||actor.x<area.x||actor.x>area.x+area.width)return 1;
+  // Keep the original stair painting. Blend the whole silhouette into the dark
+  // opening over the last steps so the crossing cannot leave a hard cut.
+  const center=area.x+area.width/2;
+  const edge=Math.max(0,1-Math.abs(actor.x-center)/(area.width/2));
+  let depth=(actor.y-(158+edge*8))/105;
+  const owner=this.camera.active?.owner||'';
+  if(owner==='all-clear-stairs'||owner.startsWith('all-clear-')&&owner.endsWith('-run')){
+   // Both actors disappear before the white card, keeping the authored gap.
+   const {leader,follower}=this.state(),front=Math.min(leader.y,follower.y);
+   if(actor.y>front)depth=Math.min(depth,(front-150)/65);
+  }
+  const t=Math.max(0,Math.min(1,depth));
+  return t*t*(3-2*t);
  }
  depart(replay=false){
   const s=this.state(),pair=[s.leader,s.follower],c=this.camera;

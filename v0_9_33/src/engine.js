@@ -553,8 +553,9 @@ function createXBEngine(){
      const atlas=pose?.atlas||(p.id==='ex'&&state.maskOn===false?im.ex2:im[p.id]);
      const staticImage=atlas.width===fw&&atlas.height===fh;
      const f=effect?.frame??(pose?Math.floor((p.poseTimeMs||0)/(pose.frameMs||500))%pose.frameCount:staticImage?0:p.moving?(p.frame??C.idleFrame):C.idleFrame),row=pose||staticImage?0:C.rows[names[p.dir]],a=this.actorMetrics(p,scale);
-     c.save();c.imageSmoothingEnabled=false;
-     if(m.id==='HUB')this.ending?.clipStairActor?.(c,p);
+     const stairOpacity=m.id==='HUB'?this.ending?.stairActorOpacity?.(p)??1:1;
+     if(stairOpacity===0)continue;
+     c.save();c.imageSmoothingEnabled=false;c.globalAlpha*=stairOpacity;
      if(effect){c.globalAlpha=effect.alpha;c.translate(0,effect.drop)}
      if(m.id==='E'){c.globalAlpha*=this.mazeE.alpha(p);c.translate(0,this.mazeE.actorSink(p))}
      c.drawImage(atlas,f*fw,row*fh,fw,fh,p.x-a.width/scale/2,p.y-a.foot/scale,a.width/scale,a.height/scale);c.restore();
