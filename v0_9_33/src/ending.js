@@ -14,6 +14,88 @@ window.XBEnding=class {
   document.head.append(style);
  }
  get flags(){return this.store.value.worldProgress.playedEvents}
+ sharedExitKey(){
+  const runId=this.store.value.worldProgress.dungeonD?.runId;
+  return /^[0-9a-f-]{36}$/i.test(runId)?this.store.key+'.eg-handhold.v1.'+runId:null;
+ }
+ sharedExitWatched(){
+  if(this.flags['EG:handhold'])return true;
+  const key=this.sharedExitKey();if(!key)return false;
+  if(this.sharedExits?.has(key))return true;
+  try{return localStorage.getItem(key)==='played'}catch{return false}
+ }
+ queueSharedExit(region){
+  // Displayed E is internal C. Schedule only when this first clear completes the pair.
+  if(this.store.value.completed[region==='C'?'G':'C']&&!this.sharedExitWatched())
+   this.store.value.worldProgress.pendingEvents['EG:handhold:'+region]=true;
+ }
+ playSharedExit(m,lines,finishDialogue,done){
+  const world=this.store.value.worldProgress,pending='EG:handhold:'+m.id;
+  if(!world.pendingEvents[pending]||!this.store.value.completed.C||!this.store.value.completed.G||this.sharedExitWatched())return false;
+  const E=this.E,s=this.state(),c=this.camera;
+  if(c.active)return false;
+  const pair=s.leader.id==='ex'?[s.leader,s.follower]:[s.follower,s.leader];
+  const original=pair.map(({x,y,dir})=>({x,y,dir}));
+  // Keep the archived north-exit blocking for G, centered on the cooperating maze's exit for C.
+  const x=m.id==='G'?375:1305;
+  const ready=[{x,y:165},{x:x+75,y:240}],top=[{x,y:45},{x:x+75,y:105}];
+  const align=pair.map((p,i)=>{
+   if(E.segmentAllowed(m,p,ready[i],p.id,s.gateOpen))return [original[i],ready[i]];
+   const route=E.worldRoute(m,p,[ready[i]],s.gateOpen,[p.id],{allowLinks:false});
+   return route.length?[original[i],...route.map(n=>n.world)]:null;
+  });
+  if(align.some(p=>!p)||!ready.every((p,i)=>E.segmentAllowed(m,p,top[i],pair[i].id,s.gateOpen))){
+   c.record('EG-handhold-route-unavailable',{region:m.id});return false;
+  }
+  const position=(points,t)=>{
+   const lengths=points.slice(1).map((p,i)=>Math.hypot(p.x-points[i].x,p.y-points[i].y));
+   let distance=lengths.reduce((total,length)=>total+length,0)*t;
+   for(let i=0;i<lengths.length;i++){
+    if(distance<=lengths[i]||i===lengths.length-1){
+     const a=points[i],b=points[i+1],fraction=lengths[i]?Math.min(1,distance/lengths[i]):1;
+     return {x:a.x+(b.x-a.x)*fraction,y:a.y+(b.y-a.y)*fraction};
+    }
+    distance-=lengths[i];
+   }
+   return points.at(-1);
+  };
+  const run=ready.map((p,i)=>[p,top[i]]);
+  let previous=0;
+  const move=(paths,t,elapsed)=>{
+   const dt=Math.max(0,elapsed-previous);previous=elapsed;
+   pair.forEach((p,i)=>{
+    const q=position(paths[i],t),dx=q.x-p.x,dy=q.y-p.y;
+    if(dx||dy)p.dir=Math.abs(dx)>Math.abs(dy)?(dx>0?2:1):(dy>0?0:3);
+    Object.assign(p,q);E.animate(p,dt*1.8,!!(dx||dy),this.C);
+   });
+   c.center={x:(pair[0].x+pair[1].x)/2,y:(pair[0].y+pair[1].y)/2};
+  };
+  this.clearInput();this.stopActors();
+  this.talk([lines[5]],()=>{
+   pair.forEach(p=>{delete p.pose;delete p.poseTimeMs;p.dir=3});
+   this.talk([lines[6]],()=>{s.phase='eg-handhold'});
+   c.play('EG-handhold-run',[
+    c.hold(.55,{label:'EG-handhold-pair',onUpdate:(t,elapsed)=>move(align,t,elapsed)}),
+    c.hold(.6,{label:'EG-handhold-sprint',onStart:()=>{previous=0},onUpdate:(t,elapsed)=>move(run,t*.4,elapsed)}),
+    c.shade(1,.9,{label:'EG-handhold-fade',onUpdate:(t,elapsed)=>move(run,.4+t*.6,.6+elapsed)}),
+    c.hold(1.35,{label:'EG-handhold-cry'})
+   ],()=>{
+    if(s.phase==='dialogue')finishDialogue();
+    this.companions.bubbles.clear();
+    // Restore the playable positions before showing the existing exit options.
+    pair.forEach((p,i)=>Object.assign(p,original[i]));
+    this.stopActors();this.resetTrail();this.renderer.cameraSnap=true;
+    world.playedEvents['EG:handhold']=true;delete world.pendingEvents[pending];
+    const key=this.sharedExitKey();
+    if(key){
+     (this.sharedExits??=new Set()).add(key);
+     try{localStorage.setItem(key,'played')}catch{}
+    }
+    this.store.commit();done();
+   });
+  });
+  return true;
+ }
  sync(s){
   this.unlocked=s.finalUnlocked;
   const open=!!(s.finalUnlocked&&this.flags.northStairs);

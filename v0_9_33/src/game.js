@@ -369,10 +369,12 @@
   function clearGame(){
     if(!transitionCheck())return false;
     if(m.id==='E'&&mazeE.exit())return;
-    const finish=showClear;
+    const sharedExit=!XBOnline.limited&&(m.id==='C'||m.id==='G');
+    const finish=()=>{if(!sharedExit||!ending.playSharedExit(m,D.regions.E.exitDialogue,finishDialogue,showClear))showClear()};
     if(persistent.value.completed[m.id]){record('exit-revisit',{region:m.id});finish();return}
     if(dungeon?.clear())return;
     sound.play('clear');
+    if(sharedExit)ending.queueSharedExit(m.id);
     persistent.complete(m.id,maskOn);
     progress[m.id].completed=true;talk(D.dialogue.clear,()=>{record('clear',{region:m.id});finish()})
   }
@@ -528,7 +530,7 @@
     if(state.phase==='explore'&&state.step?.spacingLeaderBlocked){const direction=touchDir||keys.at(-1),step=state.step,dx=step.leadTo.x-step.leadFrom.x,dy=step.leadTo.y-step.leadFrom.y,current=Math.abs(dx)>Math.abs(dy)?(dx>0?'right':'left'):(dy>0?'down':'up');if(!direction||direction!==current)cancelContactStep()}
     if(m.id==='E')mazeE.tick(dt);
     if(m.id==='G'&&mazeG.tick(dt))return;
-    if(cooperation?.update(dt))return;if(dungeon?.update(dt))return;if(camera.active){stopActors();return;}
+    if(cooperation?.update(dt))return;if(dungeon?.update(dt))return;if(camera.active){if(camera.active.owner!=='EG-handhold-run')stopActors();return;}
     if(state.phase==='hall-progress-position'){advanceHallProgress(dt);return}
     if(hallProgress?.ready&&state.phase==='explore'){
       if(keys.length||touchDir||state.step||companions.blocksParty()||companions.approach||companions.idleSleep)releaseHallProgress();
