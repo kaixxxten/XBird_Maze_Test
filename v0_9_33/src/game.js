@@ -184,7 +184,7 @@
     hallProgress=null;hallProgressAttempt=null;
     lastAutoAt=-Infinity;const oldRegion=m.id;if(oldRegion==='E'&&id!=='E')mazeE.leave();if(oldRegion==='G'&&id!=='G')mazeG.leave();treasures?.cancelContinuation();m=D.regions[id];T=m.tileSize;renderer.setRegion(m);renderer.quizFloorCache.clear();if(oldRegion!==id)releaseRegion(oldRegion);
     const p=arrival||m.spawn,f=followerArrival||m.followerSpawn,leaderId=selectedLeader;
-    state={region:id,phase:id==='HUB'&&development&&ending.returnRegion&&ending.allClearReady()?'all-clear-arrival':'explore',leader:person(leaderId,p),follower:person(leaderId==='ex'?'bird':'ex',f),trail:[E.center(p),E.center(f)],step:null,chosen:id==='HUB'||id==='G'||m.construction||m.choice||m.storyGate?null:selectedLeader,branchStarted:false,choicePassed:[],quizPassed:m.quizStages.filter(q=>q.persistent&&persistent.value.worldProgress.solvedPuzzles[id+':'+q.stageId]).map(q=>q.stageId),gateOpen:id==='HUB'?false:progress[id].gateOpen,autoPath:[],maskOn};
+    state={region:id,phase:id==='HUB'&&development&&ending.testAllClearRoute===ending.returnRegion&&ending.returnRegion&&ending.allClearReady()?'all-clear-arrival':'explore',leader:person(leaderId,p),follower:person(leaderId==='ex'?'bird':'ex',f),trail:[E.center(p),E.center(f)],step:null,chosen:id==='HUB'||id==='G'||m.construction||m.choice||m.storyGate?null:selectedLeader,branchStarted:false,choicePassed:[],quizPassed:m.quizStages.filter(q=>q.persistent&&persistent.value.worldProgress.solvedPuzzles[id+':'+q.stageId]).map(q=>q.stageId),gateOpen:id==='HUB'?false:progress[id].gateOpen,autoPath:[],maskOn};
     if(!m.storyGate&&m.gate?.persistent&&!state.gateOpen&&m.quizStages.length&&m.quizStages.every(q=>state.quizPassed.includes(q.stageId)))state.pendingGateOpening=true;
     resetTrail(null,id!=='C');if(id!=='HUB'){state.leader.dir=m.spawnDirection??3;state.follower.dir=m.spawnDirection??3}
     if(id==='HUB'&&arrival&&['C','E'].includes(D.regions[oldRegion].hallPortal?.id)){
@@ -211,7 +211,7 @@
     const p=m.hallPortal;
     if(!center&&['C','G'].includes(m.id)&&persistent.snapshot().allFormalCleared)ending.returnRegion=m.id;
     else if(development)ending.returnRegion=null;
-    if(development&&ending.returnRegion&&ending.allClearReady()){
+    if(development&&ending.testAllClearRoute===m.id&&ending.returnRegion&&ending.allClearReady()){
       // Arrive from the same portal with Ex already ahead; no visible actor swap.
       const gap=renderer.normalFollowDistance(D.regions.HUB)/D.regions.HUB.tileSize;
       const lead={x:p.arrival.x+gap*Math.sign(p.followerArrival.x-p.arrival.x),y:p.arrival.y+gap*Math.sign(p.followerArrival.y-p.arrival.y)};
@@ -388,6 +388,7 @@
     return near(p,stage,stage.radius);
   }
   function events(){
+    if(m.id==='HUB'&&ending.exit())return;
     if(state.phase==='explore'&&m.spawnWorld&&persistent.value.completed[m.id]){
       const dx=state.leader.x-m.spawnWorld.x,dy=state.leader.y-m.spawnWorld.y;
       // Start inside the entrance without transferring. Arm after leaving or walking outward.
@@ -405,7 +406,6 @@
     if(!['explore','auto'].includes(state.phase))return;
     const p=state.leader;if(dungeon?.events())return;if(treasures?.resumePending())return;
     if(state.pendingGateOpening){state.pendingGateOpening=false;startGateOpening();return}
-    if(m.id==='HUB'&&ending.exit())return;
     const choice=(m.choices||[]).find((q,i)=>E.choiceEnabled(m,q,state)&&!(state.choicePassed||[]).includes(q.id||String(i))&&near(p,q,q.radius));
     if(state.phase==='explore'&&!companions?.blocksParty())for(const link of m.navigationLinks||[])if(state.lastMoveDir===2&&E.contains(link.trigger,p.x,p.y)){transferLink(link);return}
     if(companions?.blocksParty()){
@@ -455,6 +455,7 @@
     const from=E.tile(state.leader);
     if(m.id==='G'&&state.phase==='explore')dest=mazeG.passage(from,dest);
     const to=dest.world||E.center(dest);
+    if(m.id==='HUB'&&ending.blocksStairWalk(state.leader,to))return false;
     if(cooperation?.blocksMemoryReturn(to)||cooperation?.blocksSplitLane(to))return false;
     if(dest.world){if(state.phase!=='auto'||(Math.abs(to.x-state.leader.x)>1e-7&&Math.abs(to.y-state.leader.y)>1e-7)||Math.hypot(to.x-state.leader.x,to.y-state.leader.y)<1e-7)return false}
     else if(!E.walkable(m,dest.x,dest.y,state.gateOpen)||Math.abs(from.x-dest.x)+Math.abs(from.y-dest.y)!==1)return false;

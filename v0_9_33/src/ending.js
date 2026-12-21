@@ -48,7 +48,7 @@ window.XBEnding=class {
    return true;
   }
   const fade=document.getElementById('fade');
-  if(this.store.development&&this.returnRegion&&this.open&&this.allClearReady()&&s.phase==='explore'&&!c.active&&this.partyReady()&&
+  if(this.store.development&&this.testAllClearRoute===this.returnRegion&&this.returnRegion&&this.open&&this.allClearReady()&&s.phase==='explore'&&!c.active&&this.partyReady()&&
      !fade.classList.contains('active')&&Number(getComputedStyle(fade).opacity)<=.01&&this.allClearAttempt!==s){
    if(this.allClearHallFrame!==s){this.allClearHallFrame=s;return false}
    return this.startAllClear();
@@ -282,14 +282,21 @@ window.XBEnding=class {
   }
   c.restore();
  }
+ blocksStairWalk(from,to){
+  const passage=this.cfg.passage;
+  // The upper steps are crossed by the ending film, not by ordinary input.
+  return this.open&&to.y<=from.y&&to.y<passage.y+220&&this.E.contains(passage,to.x,to.y);
+ }
  requestNorth(){return this.state().region==='HUB'&&this.state().phase==='explore'&&this.exit(true)}
  exit(retry=false){
-  const s=this.state(),p=s.leader;
+  const s=this.state();
   if(s.region!=='HUB')return false;
-  if(!this.open||!this.E.contains(this.cfg.trigger,p.x,p.y)){this.inside=false;return false}
+  const inside=()=>this.E.contains(this.cfg.trigger,this.state().leader.x,this.state().leader.y);
+  if(!this.open||!inside()){this.inside=false;return false}
+  if(this.camera.active||!['explore','auto'].includes(s.phase))return false;
   const mode=this.stairEnding();
   if(!mode||this.inside&&(mode!=='first'||!retry))return false;
-  if(!this.transitionCheck(()=>this.E.contains(this.cfg.trigger,p.x,p.y)))return true;
+  if(!this.transitionCheck(inside))return true;
   this.last=s;this.inside=true;s.phase='final-confirm';s.autoPath=[];this.stopActors();
   if(mode==='replay'){this.replayMenu();return true;}
   if(mode==='second'){
@@ -343,22 +350,16 @@ window.XBEnding=class {
   this.inside=true;document.body.classList.remove('ascending','credits-mode');document.querySelector('.shell').inert=false;
   this.sound.stopSE();this.sound.setTrack(null);this.sound.exitSilenced=false;this.sound.setScene('HUB');
  }
- stairActorOpacity(actor){
-  const area=this.cfg.passage;
-  if(!this.open||actor.x<area.x||actor.x>area.x+area.width)return 1;
-  // Keep the original stair painting. Blend the whole silhouette into the dark
-  // opening over the last steps so the crossing cannot leave a hard cut.
-  const center=area.x+area.width/2;
-  const edge=Math.max(0,1-Math.abs(actor.x-center)/(area.width/2));
-  let depth=(actor.y-(158+edge*8))/105;
-  const owner=this.camera.active?.owner||'';
-  if(owner==='all-clear-stairs'||owner.startsWith('all-clear-')&&owner.endsWith('-run')){
-   // Both actors disappear before the white card, keeping the authored gap.
-   const {leader,follower}=this.state(),front=Math.min(leader.y,follower.y);
-   if(actor.y>front)depth=Math.min(depth,(front-150)/65);
-  }
-  const t=Math.max(0,Math.min(1,depth));
-  return t*t*(3-2*t);
+ clipStairActor(ctx,bounds){
+  const owner=this.camera.active?.owner;
+  if(!this.open||!owner||!(owner==='ascent'||owner==='all-clear-stairs'||/^all-clear-[CEG]-run$/.test(owner)))return;
+  // The lower edge of the overhead lintel is above the first stair tread.
+  const left=1330, right=1730, bottom=58;
+  if(bounds.y>=bottom||bounds.x>=right||bounds.x+bounds.width<=left)return;
+  ctx.beginPath();
+  ctx.rect(0,0,this.hub.worldWidth,this.hub.worldHeight);
+  ctx.rect(left,0,right-left,bottom);
+  ctx.clip('evenodd');
  }
  depart(replay=false){
   const s=this.state(),pair=[s.leader,s.follower],c=this.camera;
@@ -400,14 +401,14 @@ window.XBEnding=class {
     else{this.sound.stopSE();this.sound.setTrack(null);this.sound.exitSilenced=false;this.reset(false);}
    };
  }
- begin(time=0){
+ begin(time=0,{preview=false}={}){
   this.sound.stopSE();this.sound.exitSilenced=false;this.sound.setScene('STAFF');
   this.state().phase='final-film';
   const canvas=document.createElement('canvas');canvas.id='creditsFilm';
   document.body.classList.remove('ascending');document.body.append(canvas);document.body.classList.add('credits-mode');
   document.querySelector('.shell').inert=true;
   const cfg=this.cfg.staffRoll;
-  this.roll={canvas,time};
+  this.roll={canvas,time,preview};
   this.notice=document.createElement('div');this.notice.id='creditsNotice';this.notice.className='speech-bubble new-dialogue interaction-prompt';this.notice.dataset.kind='important';this.notice.textContent='！';this.notice.setAttribute('aria-hidden','true');document.body.append(this.notice);
   if(cfg.bgm){this.music=new Audio(cfg.bgm);this.pause(false)}
   this.advance(0);
@@ -482,6 +483,6 @@ window.XBEnding=class {
    c.globalAlpha=smooth((p-run.cardStart)/(1-run.cardStart));c.fillStyle='#24201c';
    this.cfg.endCard.forEach((line,i)=>{c.font='bold '+unit*[1.15,2.3,1][i]+'px Georgia,serif';c.fillText(line,w/2,h/2+(i-1)*unit*3,w*.9)});c.globalAlpha=1;
   }
-  if(p===1&&!r.done){r.done=true;this.music?.pause();if(!this.replay){this.flags.staffFinished=true;this.store.commit();}if(!window.XB_END_ONLY)this.showReturn()}
+  if(p===1&&!r.done){r.done=true;this.music?.pause();if(!this.replay&&!r.preview){this.flags.staffFinished=true;this.store.commit();}if(!window.XB_END_ONLY)this.showReturn()}
  }
 };
