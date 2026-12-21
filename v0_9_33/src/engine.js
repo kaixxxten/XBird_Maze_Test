@@ -435,7 +435,11 @@ function createXBEngine(){
   sceneLayer(key){
    const im=this.images[key];if(!im)return;
    const c=this.ctx,cv=this.canvas,m=this.map;
-   if(!m.render.fullView||this.cameraDirector?.active||(this.cinematicZoom??1)!==1){this.worldImage(c,im);return}
+   if(!m.render.fullView||this.cameraDirector?.active||(this.cinematicZoom??1)!==1){
+    if(key==='ground-'+m.id&&im.worldTiles)this.drawGroundTiles(c,im.worldTiles);
+    else this.worldImage(c,im);
+    return;
+   }
    let cached=this.layerCache.get(key);
    if(!cached||cached.width!==cv.width||cached.height!==cv.height||cached.source!==im){
     const surface=document.createElement('canvas');surface.width=cv.width;surface.height=Math.round(m.worldHeight*cv.width/m.worldWidth);
@@ -443,6 +447,20 @@ function createXBEngine(){
     cached={surface,source:im,width:cv.width,height:cv.height};this.layerCache.set(key,cached);
    }
    c.save();c.setTransform(1,0,0,1,0,0);c.drawImage(cached.surface,-this.camera.x*this.viewScale,-this.camera.y*this.viewScale);c.restore();
+  }
+  drawGroundTiles(c,tiles){
+   const {x:cameraX,y:cameraY}=this.camera,scale=this.viewScale;
+   // Adjacent ground tiles must share the same device-pixel edge when the
+   // camera or zoom puts their common boundary between pixels.
+   c.save();c.setTransform(1,0,0,1,0,0);
+   for(const tile of tiles){
+    if(!this.visible(tile))continue;
+    const x=Math.round((tile.x-cameraX)*scale),y=Math.round((tile.y-cameraY)*scale);
+    const right=Math.round((tile.x+tile.width-cameraX)*scale);
+    const bottom=Math.round((tile.y+tile.height-cameraY)*scale);
+    if(right>x&&bottom>y)c.drawImage(tile.source,x,y,right-x,bottom-y);
+   }
+   c.restore();
   }
   visible(bounds,margin=0){const camera=this.camera,w=this.canvas.width/this.viewScale,h=this.canvas.height/this.viewScale;return bounds.x+bounds.width>=camera.x-margin&&bounds.y+bounds.height>=camera.y-margin&&bounds.x<=camera.x+w+margin&&bounds.y<=camera.y+h+margin}
   worldImage(c,im,bounds=null,offsetY=0){

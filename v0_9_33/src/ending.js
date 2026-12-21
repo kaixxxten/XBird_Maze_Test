@@ -62,12 +62,10 @@ window.XBEnding=class {
   return this.store.snapshot().allFormalCleared&&this.firstEDWatched()&&!this.secondEDWatched();
  }
  stairEnding(){
-  const progress=this.store.snapshot();
-  if(!this.firstEDWatched()){
-   const ids=this.store.data.exploration.phaseOneRegionIds;
-   return ids.every(id=>progress.completed[id]===true)?'first':null;
-  }
-  if(!progress.allFormalCleared)return null;
+  const progress=this.store.snapshot(),ids=this.store.data.exploration.phaseOneRegionIds;
+  if(!ids.every(id=>progress.completed[id]===true))return null;
+  if(!this.firstEDWatched())return 'first';
+  if(!progress.allFormalCleared)return 'replay-first';
   return this.secondEDWatched()?'replay':'second';
  }
  startAllClear(){
@@ -298,7 +296,7 @@ window.XBEnding=class {
   if(!mode||this.inside&&(mode!=='first'||!retry))return false;
   if(!this.transitionCheck(inside))return true;
   this.last=s;this.inside=true;s.phase='final-confirm';s.autoPath=[];this.stopActors();
-  if(mode==='replay'){this.replayMenu();return true;}
+  if(mode==='replay'||mode==='replay-first'){this.replayMenu(mode==='replay-first');return true;}
   if(mode==='second'){
    this.clearInput();
    if(!this.stageStairAllClear(this.returnRegion||'G'))s.phase='explore';
@@ -312,9 +310,11 @@ window.XBEnding=class {
   };
   return true;
  }
- replayMenu(){
+ replayMenu(firstOnly=false){
   const s=this.state();
-  this.show(this.card('<h2>どちらのエンディングを見ますか？</h2><div class="options"><button id="replayFirst">最初のエンディング</button><button id="replaySecond">二度目のエンディング</button><button id="replayBack">戻る</button></div>'),'info');
+  const title=firstOnly?'最初のエンディングを見ますか？':'どちらのエンディングを見ますか？';
+  const second=firstOnly?'':'<button id="replaySecond">二度目のエンディング</button>';
+  this.show(this.card('<h2>'+title+'</h2><div class="options"><button id="replayFirst">最初のエンディング</button>'+second+'<button id="replayBack">戻る</button></div>'),'info');
   const leave=()=>{this.close();s.step=null;s.lastMoveDir=null;s.phase='explore';this.resetTrail();};
   const play=mode=>{
    if(!this.transitionCheck()){leave();return;}
@@ -326,7 +326,7 @@ window.XBEnding=class {
    if(!this.stageStairAllClear(region))this.finishReplay();
   };
   document.getElementById('replayFirst').onclick=()=>play('first');
-  document.getElementById('replaySecond').onclick=()=>play('second');
+  if(!firstOnly)document.getElementById('replaySecond').onclick=()=>play('second');
   document.getElementById('replayBack').onclick=leave;
  }
  stageStairAllClear(region){
