@@ -1,6 +1,8 @@
 /* v0.3: image-pixel world coordinates, independent footprints and classified sources. */
 function createXBEngine(){
  const DESKTOP_VIEW_WIDTH=768;
+ const nav=globalThis.navigator,agent=nav?.userAgent||'';
+ const appleTouchWebKit=/AppleWebKit\//.test(agent)&&(/iPhone|iPad|iPod/.test(agent)||(nav?.platform==='MacIntel'&&nav.maxTouchPoints>1));
  let active=null;const size=m=>(m||active)?.tileSize||32;
  const center=(p,m)=>({x:(p.x+.5)*size(m),y:(p.y+.5)*size(m)}),tile=(p,m)=>({x:Math.floor(p.x/size(m)),y:Math.floor(p.y/size(m))}),key=p=>p.x+','+p.y;
  function contains(s,x,y){
@@ -330,7 +332,13 @@ function createXBEngine(){
    for(let attempt=0;attempt<(optional?1:2);attempt++){try{return await new Promise((resolve,reject)=>{const im=new Image();let settled=false;const timer=setTimeout(()=>finish(Error('Image timeout: '+path)),15000);function finish(error){if(settled)return;settled=true;clearTimeout(timer);im.onload=im.onerror=null;if(error)reject(error);else resolve(im)}im.onload=async()=>{try{if(im.decode)await im.decode();finish()}catch(error){finish(error)}};im.onerror=()=>finish(Error('Image load failed: '+path));if(window.XB_PACK_IMAGES){if(window.XB_PACK_IMAGES[path])im.src=window.XB_PACK_IMAGES[path];else finish(Error('Missing packed asset: '+path))}else{const url=new URL(path,window.XB_ROOT);if(window.XB_RELOAD)url.searchParams.set('_reload',window.XB_RELOAD);if(optional&&!window.XB_WEB_IMAGES)url.searchParams.set('_optional','1');im.src=url.href}})}catch(error){if(optional)return null;if(attempt===1)throw error}}
   })();shared.set(cacheKey,pending);const image=await pending;onProgress(++done,total,k);return [k,image];})).then(Object.fromEntries)}
  function shape(c,s){c.beginPath();if(s.type==='rect')c.rect(s.x,s.y,s.width,s.height);else{s.points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath()}}
- async function prepareWorldImages(images,data,onProgress=()=>{}){
+  // Alpha occupancy of the shipped E (internal C) and G lamp overlays on the 1024 px tile grid.
+  // Recheck this table whenever either PNG is replaced.
+  const lampTiles={
+   'scenery-C-lamps':{width:2700,height:3900,empty:[]},
+   'scenery-G-lamps':{width:3900,height:3900,empty:[15]}
+  };
+  async function prepareWorldImages(images,data,onProgress=()=>{}){
   if(typeof createImageBitmap!=='function')return;
   const specs=new Map(),add=(key,bounds=null,sparse=false)=>{if(images[key]&&!images[key].worldTiles)specs.set(key,{bounds,sparse})};
   for(const m of Object.values(data.regions))if(m.status==='active'&&!m.render.fullView){
@@ -343,12 +351,15 @@ function createXBEngine(){
   const canvas=document.createElement('canvas');canvas.width=canvas.height=1024;const c=canvas.getContext('2d',{willReadFrequently:true});c.imageSmoothingEnabled=false;
   // Native-resolution tiles avoid oversized GPU textures. Transparent overlay
   // tiles are omitted; PNG bytes and every visible pixel remain unchanged.
-  let prepared=0;for(const [key,{bounds,sparse}]of specs){const im=images[key],b=bounds||{x:0,y:0,width:im.width,height:im.height},tiles=[];
-   try{for(let y=b.y;y<b.y+b.height;y+=1024)for(let x=b.x;x<b.x+b.width;x+=1024){const width=Math.min(1024,b.x+b.width-x),height=Math.min(1024,b.y+b.height-y);if(width<=0||height<=0)continue;
+   let prepared=0;for(const [key,{bounds,sparse}]of specs){const im=images[key],b=bounds||{x:0,y:0,width:im.width,height:im.height},tiles=[];
+    const layout=appleTouchWebKit&&lampTiles[key];
+    const knownLayout=layout&&im.width===layout.width&&im.height===layout.height;
+    try{for(let y=b.y;y<b.y+b.height;y+=1024)for(let x=b.x;x<b.x+b.width;x+=1024){const width=Math.min(1024,b.x+b.width-x),height=Math.min(1024,b.y+b.height-y);if(width<=0||height<=0)continue;
+      if(knownLayout&&layout.empty.includes(y/1024*Math.ceil(b.width/1024)+x/1024))continue;
      // Snapshot a bounded canvas, avoiding repeated full PNG decoding for each tile.
      c.clearRect(0,0,width,height);c.drawImage(im,x,y,width,height,0,0,width,height);
      let left=0,top=0,right=width,bottom=height;
-     if(sparse){
+     if(sparse&&!knownLayout){
       const a=c.getImageData(0,0,width,height).data;
       if(key==='scenery-D-lamps'){
        // The lamp layer is mostly transparent. Keep the exact occupied pixels
@@ -608,6 +619,6 @@ function createXBEngine(){
    try{this.map.render.fullView=true;this.draw(s,0,{people,export:true});return cv.toDataURL('image/png')}finally{this.map.render.fullView=view;cv.width=old.w;cv.height=old.h;this.ctx.imageSmoothingEnabled=false}
   }
  }
-  return {releaseNavigation(m){const entry=navigationRasters.get(m);entry?.worker?.terminate();navigationRasters.delete(m)},PartySpacing,partyGap,partySeparated,get T(){return size(active)},center,tile,walkable,pathfind,worldRoute,legacyWorldRoute,routeDistance,prepareMap,allowed,footRect,contains,overlap,choiceEnabled,segmentAllowed,interactionDistance,FollowerTrail,animate,loadImages,Renderer,Sound,warmNavigation,navigationReady,prepareWorldImages};
+  return {appleTouchWebKit,releaseNavigation(m){const entry=navigationRasters.get(m);entry?.worker?.terminate();navigationRasters.delete(m)},PartySpacing,partyGap,partySeparated,get T(){return size(active)},center,tile,walkable,pathfind,worldRoute,legacyWorldRoute,routeDistance,prepareMap,allowed,footRect,contains,overlap,choiceEnabled,segmentAllowed,interactionDistance,FollowerTrail,animate,loadImages,Renderer,Sound,warmNavigation,navigationReady,prepareWorldImages};
 }
 window.XBEngine=createXBEngine();

@@ -290,7 +290,8 @@ window.XBMazeG=class {
  blink(f){
   const g=this.g,sites=this.sitePool(900).filter(n=>Math.hypot(n.x-f.x,n.y-f.y)>800);
   if(!sites.length)return false;
-  this.flash={x:f.x,y:f.y,left:.18};this.sound.play('g-blink');
+  const flash=this.flash={x:f.x,y:f.y,left:.18},soundDeadline=performance.now()+50;
+  this.sound.play('g-blink',{cachedOnly:true,valid:()=>this.flash===flash&&performance.now()<=soundDeadline&&this.sound.audio?.state==='running'});
   const n=sites[Math.floor(this.random()*sites.length)];
   Object.assign(f,this.place(f.id,n),{encounter:null,from:null});
   g.blinks++;g.blinkCooldown=15;this.record('G-blink',{count:g.blinks,x:f.x,y:f.y});

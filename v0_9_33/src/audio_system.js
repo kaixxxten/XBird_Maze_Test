@@ -27,7 +27,13 @@ window.XBSound=class extends XBSynthSound {
   const safe=work.catch(e=>{this.buffers.delete(id);this.record('audio-error',{id,error:e.message});return null});
   this.buffers.set(id,safe);return safe;
  }
- scene(state){if(!this.previewing&&!this.exitSilenced)this.setScene(state.phase==='title'?'TITLE':state.region)}
+ scene(state){
+  if(state.region!=='G')this.blinkWarmup=false;
+  else if(!this.blinkWarmup&&this.audio?.state==='running'&&!this.paused&&this.enabled&&this.volume>0){
+   this.blinkWarmup=true;void this.buffer('g-blink');
+  }
+  if(!this.previewing&&!this.exitSilenced)this.setScene(state.phase==='title'?'TITLE':state.region);
+ }
  setScene(scene){this.setTrack(this.media?.scenes[scene]||null)}
  async setTrack(id,retry=false){
   if(id===this.desired&&!retry)return;
@@ -51,6 +57,7 @@ window.XBSound=class extends XBSynthSound {
  }
  async external(id,options={}){
   this.unlock();if(!this.audio||this.audio.state!=='running'||this.paused||!this.enabled||!this.volume)return false;
+  if(options.cachedOnly&&!this.buffers.has(id))return false;
   const token=this.seToken||0,buffer=await this.buffer(id);if(token!==(this.seToken||0)||!buffer||this.paused||!this.enabled||!this.volume)return false;
   if(options.valid&&!options.valid())return false;
   const spec=this.media.tracks[id],node=this.audio.createBufferSource(),gain=this.audio.createGain(),now=this.audio.currentTime;
@@ -59,14 +66,14 @@ window.XBSound=class extends XBSynthSound {
   node.onended=()=>{this.activeSE.delete(node);node.disconnect();gain.disconnect()};node.start();
   if(options.loop)this.loopSE.set(id,voice);this.record('external-sound',{id});return true;
  }
- play(kind){
+ play(kind,options){
   kind=kind==='gate-open'?'gate-rise':kind;
   if(this.media?.disabled.includes(kind)||this.paused)return false;
   if(this.enabled&&this.volume>0)this.duck();
   if(this.media?.tracks[kind]){
    const now=performance.now();if(now-(this.lastRequests.get(kind)??-Infinity)<80)return false;this.lastRequests.set(kind,now);
    for(const fn of this.listeners)fn({kind,at:now,duration:this.media.tracks[kind].duration||1,played:this.enabled});
-   this.external(kind).catch(error=>this.record('audio-error',{id:kind,error:error.message}));return true;
+   this.external(kind,options).catch(error=>this.record('audio-error',{id:kind,error:error.message}));return true;
   }
   return super.play(kind);
  }
