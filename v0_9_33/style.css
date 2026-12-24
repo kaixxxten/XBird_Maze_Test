@@ -212,6 +212,10 @@ body[data-region=A] .overlay.open ~ #behaviorReadout,body[data-region=A] .overla
 .dialogue-footnote{font-size:max(11px,.82em);color:#aab6b5;line-height:1.4}
 .quiz-question{text-align:left;text-justify:none;word-spacing:normal;letter-spacing:0;white-space:normal}
 .quiz-question[data-question-type="fill-blank"]{white-space:pre-line}
+/* Match the QUESTION font size without inheriting its spacing or alignment. */
+.crossroads-question{font-size:17px}
+@media(max-width:700px),(pointer:coarse){.crossroads-question{font-size:13px}}
+@media(max-height:650px) and (max-width:700px),(pointer:coarse) and (orientation:landscape){.crossroads-question{font-size:11px}}
 
 .achievement-list{max-height:55vh;overflow-y:auto}
 .achievement div{min-width:0}

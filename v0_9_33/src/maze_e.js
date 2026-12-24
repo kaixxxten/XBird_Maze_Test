@@ -184,7 +184,7 @@ window.XBMazeE=class {
  }
   choose(){
   const s=this.state();this.lock('choice');
-  this.show(this.card('<p class="label">CROSSROADS</p><p>どっちについていく？</p><div class="options"><button id="eEx">エクスに任せる</button><button id="eBird">バードに任せる</button></div>'));
+  this.show(this.card('<p class="label">CROSSROADS</p><p class="crossroads-question">どっちについていく？</p><div class="options"><button id="eEx">エクスに任せる</button><button id="eBird">バードに任せる</button></div>'));
   const take=id=>{this.close();this.lead(id,'choice');const chest=this.store.value.worldProgress.openedChests['E:sushi'];
    const answer=()=>{s.phase='quiz';const q={question:'この迷宮の宝箱に入っているお寿司はどれ？',options:['あんこクリーム寿司','チョコバナナ寿司','いちごクリーム寿司']};
     this.show(this.questionCard(q,id==='ex','QUESTION'));

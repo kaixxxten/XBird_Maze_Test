@@ -11,7 +11,7 @@ window.XBMazeG=class {
  static restore(raw){
   const r=raw||{},caught=Object.fromEntries(this.ids.filter(id=>r.caught?.[id]===true).map(id=>[id,true]));
   const g={caught,keySource:caught.blue?(r.keySource==='ex'?'ex':'player'):null,
-   pending:['intro','seen','anko','custard','flavors','blue','mint','ex','math','sushi','gate','normal','blink','timeout','hunter','rejoin','bringKey'].includes(r.pending)?r.pending:null,
+   pending:['intro','seen','anko','custard','flavors','blue','mint','ex','math','sushi','gate','normal','blink','blinkSecond','timeout','hunter','rejoin','bringKey'].includes(r.pending)?r.pending:null,
    line:Number.isInteger(r.line)&&r.line>=0?r.line:0};
   for(const key of ['password','spawned','seen','flavors','autoDone','math','sushi','promoDone','blinkSeen','hunterDone'])g[key]=r[key]===true;
   for(const kind of ['anko','custard'])g[kind]=Object.keys(caught).some(id=>id.startsWith(kind));
@@ -294,7 +294,7 @@ window.XBMazeG=class {
   const n=sites[Math.floor(this.random()*sites.length)];
   Object.assign(f,this.place(f.id,n),{encounter:null,from:null});
   g.blinks++;g.blinkCooldown=15;this.record('G-blink',{count:g.blinks,x:f.x,y:f.y});
-  if(!g.blinkSeen)this.play('blink');else this.store.commit();
+  if(g.blinks===2)this.play('blinkSecond');else if(!g.blinkSeen)this.play('blink');else this.store.commit();
   return true;
  }
  swim(f,dt,a,speed){
