@@ -23,7 +23,7 @@ window.XBSound=class extends XBSynthSound {
  async buffer(id){
   if(this.buffers.has(id))return this.buffers.get(id);
   const spec=this.media?.tracks[id];if(!spec?.path)return null;
-  const work=(async()=>{const uri=window.XB_PACK_AUDIO?.[spec.path]||new URL(spec.path,window.XB_ROOT).href;const response=await fetch(uri);if(!response.ok)throw Error('Audio '+id+': '+response.status);return this.audio.decodeAudioData(await response.arrayBuffer())})();
+  const work=(async()=>{const uri=new URL(spec.path,window.XB_ROOT).href;const response=await fetch(uri);if(!response.ok)throw Error('Audio '+id+': '+response.status);return this.audio.decodeAudioData(await response.arrayBuffer())})();
   const safe=work.catch(e=>{this.buffers.delete(id);this.record('audio-error',{id,error:e.message});return null});
   this.buffers.set(id,safe);return safe;
  }
@@ -32,7 +32,7 @@ window.XBSound=class extends XBSynthSound {
   else if(!this.blinkWarmup&&this.audio?.state==='running'&&!this.paused&&this.enabled&&this.volume>0){
    this.blinkWarmup=true;void this.buffer('g-blink');
   }
-  if(!this.previewing&&!this.exitSilenced)this.setScene(state.phase==='title'?'TITLE':state.region);
+  if(!this.exitSilenced)this.setScene(state.phase==='title'?'TITLE':state.region);
  }
  setScene(scene){this.setTrack(this.media?.scenes[scene]||null)}
  async setTrack(id,retry=false){
@@ -109,22 +109,12 @@ window.XBSound=class extends XBSynthSound {
  finish(){const a=this.typing;clearInterval(this.textTimer);this.typing=null;if(a?.node.isConnected)this.renderText(a.node,a.text);return !!a}
  stopText(){this.finish();for(const v of this.voices)try{v.stop()}catch{}}
  panel(){
-  const dev=window.XB_DEV_MODE===true;
-  const bgm=Object.entries(this.media.tracks).filter(([,t])=>t.type==='bgm');
-  const se=[...Object.entries(this.config.events).map(([id,t])=>[id,t.label]),...Object.entries(this.media.tracks).filter(([,t])=>t.type==='se'||t.type==='candidate').map(([id,t])=>[id,t.name])];
-  return '<h2 class="achievement-title">音量設定</h2><div class="sound-controls"><label><input id="soundEnabled" type="checkbox" '+(this.enabled?'checked':'')+'> 音声</label>'+[['soundVolume','SE',this.volume],['bgmVolume','BGM',this.bgmVolume]].map(([id,name,v])=>'<label>'+name+' <input id="'+id+'" type="range" min="0" max="100" value="'+Math.round(v*100)+'"><output id="'+id+'Value">'+Math.round(v*100)+'%</output></label>').join('')+'</div>'+(dev?'<h3>BGM</h3><div class="sound-preview-grid">'+bgm.map(([id,t])=>'<div><button data-bgm="'+id+'">'+t.name+'</button><button data-bgm-stop="'+id+'">停止</button><input aria-label="'+t.name+' 音量" data-track-volume="'+id+'" type="range" min="0" max="200" value="'+Math.round(t.gain*100)+'"></div>').join('')+'</div><button id="stopAudioPreview">停止</button><h3>SE</h3><div class="sound-preview-grid">'+se.map(([id,name])=>'<button data-sfx="'+id+'">'+name+'</button>').join('')+'</div>':'');
+  return '<h2 class="achievement-title">音量設定</h2><div class="sound-controls"><label><input id="soundEnabled" type="checkbox" '+(this.enabled?'checked':'')+'> 音声</label>'+[['soundVolume','SE',this.volume],['bgmVolume','BGM',this.bgmVolume]].map(([id,name,v])=>'<label>'+name+' <input id="'+id+'" type="range" min="0" max="100" value="'+Math.round(v*100)+'"><output id="'+id+'Value">'+Math.round(v*100)+'%</output></label>').join('')+'</div>';
  }
  bindPanel(){
   const enabled=document.getElementById('soundEnabled'),se=document.getElementById('soundVolume'),bgm=document.getElementById('bgmVolume');
   const card=enabled.closest('.card');Object.assign(card.style,{maxHeight:'100%',overflowY:'auto'});enabled.closest('.sound-controls').style.flexWrap='wrap';
   const update=()=>{this.settings(enabled.checked,se.value/100,bgm.value/100);for(const v of [se,bgm])document.getElementById(v.id+'Value').textContent=v.value+'%'};
   enabled.onchange=se.oninput=bgm.oninput=update;
-  for(const b of document.querySelectorAll('[data-sfx]'))b.onclick=()=>{this.unlock(true);this.previewing=true;this.setTrack(null);this.stopSE();this.play(b.dataset.sfx)};
-  for(const b of document.querySelectorAll('[data-bgm]'))b.onclick=()=>{this.unlock(true);this.stopSE();this.previewing=true;this.setTrack(b.dataset.bgm)};
-  for(const b of document.querySelectorAll('[data-bgm-stop]'))b.onclick=()=>{if(this.desired===b.dataset.bgmStop){this.previewing=true;this.setTrack(null)}};
-  for(const input of document.querySelectorAll('[data-track-volume]'))input.oninput=()=>{const id=input.dataset.trackVolume;this.media.tracks[id].gain=input.value/100;if(this.current?.id===id)this.current.gain.gain.setTargetAtTime(input.value/100,this.audio.currentTime,.03);this.settings()};
-  const stop=document.getElementById('stopAudioPreview');if(stop)stop.onclick=()=>{this.previewing=false;this.stopSE();this.setTrack(null)};
-  for(const b of document.querySelectorAll('[data-bgm]'))if(!this.media.tracks[b.dataset.bgm]?.path){b.disabled=true;b.textContent+='（未取得）'}
  }
- stopPreview(){if(!this.previewing)return;this.previewing=false;this.stopSE();this.setTrack(null)}
 };

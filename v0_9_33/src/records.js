@@ -102,9 +102,9 @@ window.XBRecords=class XBRecords {
   this.busy=true;
   this.dialog.querySelectorAll('button').forEach(b=>b.disabled=true);
   const loading=this.mode==='load'?window.XBLoading:null;
-  if(loading){loading.begin('記録を読み込み中');this.dialog.style.visibility='hidden'}
+  const loadingToken=loading?.begin('記録を読み込み中');
+  if(loading)this.dialog.style.visibility='hidden';
   try{
-   if(loading)await loading.paint();
    const key=this.key(i);
    if(this.mode==='save'){
     if(!this.canSave())throw Error('Unstable state');
@@ -130,8 +130,9 @@ window.XBRecords=class XBRecords {
     this.busy=false;this.close();return;
    }
   }catch(error){
-   this.message=this.mode==='save'?'記録できませんでした。['+XBRecords.failureCode(error)+']':'この記録を読み込めませんでした。現在の進行状況は保持されています。';
-  }finally{if(loading){await loading.finish();this.dialog.style.visibility=''}this.busy=false}
+   const loadError=this.mode==='load'&&error?.xbLoad?window.XBLoading.report(error):null;
+   this.message=this.mode==='save'?'記録できませんでした。['+XBRecords.failureCode(error)+']':'この記録を読み込めませんでした。現在の進行状況は保持されています。'+(loadError?' ['+loadError.code+']':'');
+  }finally{if(loading){loading.finish(loadingToken);this.dialog.style.visibility=''}this.busy=false}
   this.render();
  }
 };

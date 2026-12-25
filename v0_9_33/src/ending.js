@@ -35,7 +35,7 @@ window.XBEnding=class {
    // Save the portal position before the first showing so an interrupted film can restart.
    s.phase='explore';this.saveAllClear();
   }
-  if(this.last!==s){this.last=s;this.inside=false;if(s.phase!=='final-film')document.body.classList.remove('ascending')}
+  if(this.last!==s)this.syncExitLatch();
   if(this.roll||s.phase==='final-film')return true;
   if(!this.open&&this.unlocked&&s.phase==='explore'&&!c.active&&this.partyReady()){
    if(this.hallFrame!==s){this.hallFrame=s;return false}
@@ -209,13 +209,22 @@ window.XBEnding=class {
   // The upper steps are crossed by the ending film, not by ordinary input.
   return this.open&&to.y<=from.y&&to.y<passage.y+220&&this.E.contains(passage,to.x,to.y);
  }
+ inExitTrigger(){
+  const {leader}=this.state();
+  return this.E.contains(this.cfg.trigger,leader.x,leader.y);
+ }
+ syncExitLatch(restored=false){
+  const s=this.state();
+  this.last=s;this.inside=restored&&this.inExitTrigger();
+  if(s.phase!=='final-film')document.body.classList.remove('ascending');
+ }
  requestNorth(){return this.state().region==='HUB'&&this.state().phase==='explore'&&this.exit()}
  exit(){
   const s=this.state();
   if(s.region!=='HUB')return false;
-  const inside=()=>this.E.contains(this.cfg.trigger,this.state().leader.x,this.state().leader.y);
-  if(!this.open||!inside()){this.inside=false;return false}
-  if(this.camera.active||this.inside||!['explore','auto'].includes(s.phase))return false;
+  const inside=()=>this.inExitTrigger();
+  if(!inside()){this.inside=false;return false}
+  if(!this.open||this.camera.active||this.inside||!['explore','auto'].includes(s.phase))return false;
   if(!this.transitionCheck(inside))return true;
   this.last=s;this.inside=true;s.autoPath=[];
   const replay=this.firstEDWatched();
@@ -278,23 +287,25 @@ window.XBEnding=class {
   return link;
  }
  showReturn(){
-   const box=document.createElement('div');box.id='endingReturn';
-   box.innerHTML='<p>迷宮からの脱出に成功しました！</p><button>大広間へ戻る</button>';
-   document.body.append(box);box.append(this.surveyLink());box.querySelector('button').onclick=()=>{
+   const box=document.createElement('div');box.id='endingReturn';box.className='staff-return';
+   box.innerHTML='<div class="staff-return-content"><p>迷宮からの脱出に成功しました！</p><p class="staff-support-text">作品を気に入っていただけましたら、応援していただけると嬉しいです！</p><div class="staff-return-actions"><button>大広間へ戻る</button></div></div>';
+   const actions=box.querySelector('.staff-return-actions');
+   const booth=document.createElement('a');booth.className='survey-link';booth.href='https://kaixxxten.booth.pm/items/9503843';booth.target='_blank';booth.rel='noopener noreferrer';booth.textContent='BOOTHで応援する ↗';
+   document.body.append(box);actions.append(this.surveyLink(),booth);box.querySelector('button').onclick=()=>{
     box.remove();this.notice?.remove();this.roll?.canvas.remove();this.roll=null;
     document.body.classList.remove('credits-mode');document.querySelector('.shell').inert=false;
     if(this.replay)this.finishReplay();
     else{this.sound.stopSE();this.sound.setTrack(null);this.sound.exitSilenced=false;this.reset(false);}
    };
  }
- begin(time=0,{preview=false}={}){
+ begin(time=0){
   this.sound.stopSE();this.sound.exitSilenced=false;this.sound.setScene('STAFF');
   this.state().phase='final-film';
   const canvas=document.createElement('canvas');canvas.id='creditsFilm';
   document.body.classList.remove('ascending');document.body.append(canvas);document.body.classList.add('credits-mode');
   document.querySelector('.shell').inert=true;
   const cfg=this.cfg.staffRoll;
-  this.roll={canvas,time,preview};
+  this.roll={canvas,time};
   this.notice=document.createElement('div');this.notice.id='creditsNotice';this.notice.className='speech-bubble new-dialogue interaction-prompt';this.notice.dataset.kind='important';this.notice.textContent='！';this.notice.setAttribute('aria-hidden','true');document.body.append(this.notice);
   if(cfg.bgm){this.music=new Audio(cfg.bgm);this.pause(false)}
   this.advance(0);
@@ -369,6 +380,6 @@ window.XBEnding=class {
    c.globalAlpha=smooth((p-run.cardStart)/(1-run.cardStart));c.fillStyle='#24201c';
    this.cfg.endCard.forEach((line,i)=>{c.font='bold '+unit*[1.15,2.3,1][i]+'px Georgia,serif';c.fillText(line,w/2,h/2+(i-1)*unit*3,w*.9)});c.globalAlpha=1;
   }
-  if(p===1&&!r.done){r.done=true;this.music?.pause();if(!this.replay&&!r.preview){this.flags.staffFinished=true;this.store.commit();}if(!window.XB_END_ONLY)this.showReturn()}
+  if(p===1&&!r.done){r.done=true;this.music?.pause();if(!this.replay){this.flags.staffFinished=true;this.store.commit();}this.showReturn()}
  }
 };

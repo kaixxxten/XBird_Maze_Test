@@ -1,0 +1,75 @@
+ふたり、迷宮。 / XBird_Maze
+Third-party material notices / 使用素材・クレジット
+本作品は『ベイX』の非公式ファンゲームです。原作・公式とは一切関係ありません。
+音源確認日: 2026-12-24 / v0.9.70（全11ファイル）
+
+BGM（4ファイル）
+  もみじばミュージック（もみじば）
+    序・序曲（8-bit） — 8bit-jo-jokyoku_Loop.ogg
+    https://music.storyinvention.com/8bit-jo-jokyoku/
+    エンディング・テーマ — 8bit-ending-theme.mp3
+    https://music.storyinvention.com/8bit-ending-theme/
+    公式サイト: https://music.storyinvention.com/
+    利用規約: https://music.storyinvention.com/music-riyou-kiyaku/
+    クレジット表記によるゲーム利用・編集加工可。ゲームへの音楽ファイル同梱も明示的に許可。楽曲単体の再配布は禁止。
+    個別に取得できる静的ウェブ配信の扱いは規約に明記されていない。原音源の編集なし。
+  OtoLogic
+    NES RPG B07-2（フィールド1 ループ140） — NES-RPG-B07-2.ogg
+    https://otologic.jp/free/bgm/game-rpg-nes02.html
+    CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+    利用規約: https://otologic.jp/free/license.html
+    クレジット・ライセンス表示と変更の明示等を条件に利用・編集・再配布可。原音源の編集なし。
+  emanresU（OpenGameArt）
+    8-Bit Curious Theme — curious_theme.ogg
+    https://opengameart.org/content/8-bit-curious-theme
+    CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
+    取得時の記録、素材索引画面のライセンス表示、および原掲載ページの検索インデックス保存内容（2024-07-07投稿、取得時点で約4か月前のクロール）で一致。
+    原掲載内容にはCC0、編集可、クレジット任意と記載。現時点の直接接続による再確認は未実施。
+    CC0の範囲で利用・編集・再配布可。任意の作者表記を継続。原音源の編集なし。
+
+効果音（7ファイル）
+  SKIPMORE / ユウラボ8bitサウンド工房
+    落下 — se_pyuuuuu.mp3
+    ジャンプ中 — se_jump_standard.mp3
+    https://www.skipmore.com/sound/index_04.html
+    ゲームオーバー_1 — bgm_gameover_1.mp3
+    https://www.skipmore.com/sound/index_03.html
+    公式サイト: https://www.skipmore.com/
+    利用規約: https://www.skipmore.com/sound/
+    クレジットを条件に営利・非営利のゲーム利用、演出に必要な編集可。素材単体・加工素材の再配布、素材ファイルへの直接リンクは禁止。
+    個別に取得できる静的ウェブ配信の扱いは明記されていない。原音源の編集なし。
+  しーでんでん（seadenden）
+    石扉１ — Stone_door1.ogg
+    https://seadenden-8bit.com/download.html?title=%E7%9F%B3%E6%89%89%EF%BC%91
+    歩く１　ループ可 — walk1.ogg
+    https://seadenden-8bit.com/download.html?title=%E6%AD%A9%E3%81%8F%EF%BC%91%E3%80%80%E3%83%AB%E3%83%BC%E3%83%97%E5%8F%AF
+    公式サイト: https://seadenden-8bit.com/
+    利用規約: https://seadenden-8bit.com/pol.html
+    公式規約によりゲーム利用・切り取り・形式変換等可。ゲーム等の制作物に含まない再配布、素材単体の提供、素材への直接リンクは禁止。
+    個別素材ページは取得記録に基づく（今回の直接確認は未完了）。個別に取得できる静的ウェブ配信の扱いは明記されていない。原音源の編集なし。
+  効果音：On-Jin ～音人～ by Senses Circuit
+    金属の柵・上昇 — gate-rise.wav（ロールシャッター 開ける-ガラガラ）
+    https://www.senses-circuit.com/sounds/se/on-jin_doato_syatta_01op/
+    金属の柵・落下 — gate-fall.wav（ロールシャッター 閉める-ガラガラ）
+    https://www.senses-circuit.com/sounds/se/on-jin_doato_syatta_01cl/
+    一般利用規約: https://www.senses-circuit.com/terms/non-commercial-terms-and-conditions-of-use/
+    利用案内: https://www.senses-circuit.com/usage/
+    FAQ: https://www.senses-circuit.com/faq/
+    個人の無料ゲームへの使用・演出用の加工は著作権表示の条件で可能。
+    利用案内は非営利の同人頒布（100〜300円程度）を無料範囲として説明。本作品は無料であり、任意の100円支援について個別の公式確認は未取得。
+    加工した素材そのものの再配布・公開は不可。公開ウェブサイトから個別音源を取得可能な配布形態について、明示的な許諾は未取得。
+    本作品用にPCM切り出し・フェード処理（上昇1.2秒・末尾250ms、落下0.8秒・末尾200ms）。
+    速度・ピッチ変更なし。
+
+画像・フォント
+  マップデザイン・制作：転
+  ランプの光暈画像：本作品用に数式から生成した放射状の光エフェクト（第三者素材不使用）。
+  システムフォントを使用（外部フォントファイルの同梱なし）。
+
+公開準備時点の確認事項
+  CC0 / CC BY 4.0の対象素材にはそれぞれのライセンスを適用します。
+  サイト独自の利用規約に従う素材について、ゲームへの組み込み利用とは別に、
+  Cloudflare Pages の公開ウェブサイトから個々の音源を取得可能な配布形態の明示的な許諾は未確認です。
+  本作品はゲームの実行資源として音源を使用し、音源のみのダウンロード集は提供しません。
+  この文書はサイト独自の規約で禁止された素材単体の再配布許可を付与するものではありません。
+  ゲーム内の CREDITS / STAFF ROLL と各素材の出典を併せて参照してください。

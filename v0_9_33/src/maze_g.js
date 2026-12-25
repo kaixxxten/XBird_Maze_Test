@@ -182,6 +182,18 @@ window.XBMazeG=class {
   this.stopClock();this.close();this.play('timeout');return true;
  }
  light(a){return {x:a.x,y:a.y-this.renderer.actorMetrics(a).height/this.renderer.viewScale*.45}}
+ // Draw only terrain tiles that could be exposed by the unchanged opaque G fog.
+ // The extra device-pixel margin covers raster rounding and fractional camera origins.
+ terrainVisibility(state){
+  const r=this.renderer,cfg=r.fog?.settings('G'),scale=r.viewScale;
+  if(!r.fog?.ctx||r.fog.ctx.isContextLost?.()||r.ctx.isContextLost?.()||!cfg?.enabled||!cfg.partyOnly||cfg.opacity!==1||(cfg.color||this.data.fog.color)!=='#000000'||
+     r.cameraDirector?.active||r.cameraDirector?.light||r.cooperation?.memoryLights()?.length||
+     !Number.isFinite(scale)||scale<=0||!Number.isFinite(cfg.radiusX)||!Number.isFinite(cfg.radiusY)||cfg.radiusX<=0||cfg.radiusY<=0)return null;
+  const margin=4/scale,rx=cfg.radiusX+margin,ry=cfg.radiusY+margin;
+  const lights=[state.leader,state.follower].map(a=>this.light(a));
+  if(!lights.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)))return null;
+  return b=>lights.some(p=>b.x<=p.x+rx&&b.x+b.width>=p.x-rx&&b.y<=p.y+ry&&b.y+b.height>=p.y-ry);
+ }
  illuminated(f){
   const cfg=this.data.fog.regions.G,s=this.state();
   return [s.leader,s.follower].some(a=>{const p=this.light(a);return Math.hypot((p.x-f.x)/cfg.radiusX,(p.y-f.y)/cfg.radiusY)<.91});

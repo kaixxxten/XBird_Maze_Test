@@ -3,6 +3,7 @@ function createXBEngine(){
  const DESKTOP_VIEW_WIDTH=768;
  const nav=globalThis.navigator,agent=nav?.userAgent||'';
  const appleTouchWebKit=/AppleWebKit\//.test(agent)&&(/iPhone|iPad|iPod/.test(agent)||(nav?.platform==='MacIntel'&&nav.maxTouchPoints>1));
+ const androidChromium=/\bAndroid\b/.test(agent)&&/\b(?:Chrome|Chromium)\//.test(agent);
  let active=null;const size=m=>(m||active)?.tileSize||32;
  const center=(p,m)=>({x:(p.x+.5)*size(m),y:(p.y+.5)*size(m)}),tile=(p,m)=>({x:Math.floor(p.x/size(m)),y:Math.floor(p.y/size(m))}),key=p=>p.x+','+p.y;
  function contains(s,x,y){
@@ -324,13 +325,85 @@ function createXBEngine(){
    if(near)out.push({kind:'wall',x:x*t,y:(y+1)*t,depth:(y+1)*t,front:m.rows[y+1]?.[x]==='.'});
   }return out;
  }
- function loadImages(paths,onProgress=()=>{}){const shared=new Map();let done=0;const total=new Set(Object.values(paths).map(source=>{const v=typeof source==='string'?{path:source}:source;return v.path+':'+!!v.optional})).size;return Promise.all(Object.entries(paths).map(async([k,source])=>{
-  const {path}=typeof source==='string'?{path:source}:source,cacheKey=path+':'+!!source.optional;
-  if(shared.has(cacheKey))return [k,await shared.get(cacheKey)];
-  const pending=(async()=>{const spec=typeof source==='string'?{path:source}:source,{path,optional=false}=spec;
-   if(window.XB_WEB_IMAGES&&!window.XB_WEB_IMAGES.has(path)){if(optional)return null;throw Error('Missing asset: '+path)}
-   for(let attempt=0;attempt<(optional?1:2);attempt++){try{return await new Promise((resolve,reject)=>{const im=new Image();let settled=false;const timer=setTimeout(()=>finish(Error('Image timeout: '+path)),15000);function finish(error){if(settled)return;settled=true;clearTimeout(timer);im.onload=im.onerror=null;if(error)reject(error);else resolve(im)}im.onload=async()=>{try{if(im.decode)await im.decode();finish()}catch(error){finish(error)}};im.onerror=()=>finish(Error('Image load failed: '+path));if(window.XB_PACK_IMAGES){if(window.XB_PACK_IMAGES[path])im.src=window.XB_PACK_IMAGES[path];else finish(Error('Missing packed asset: '+path))}else{const url=new URL(path,window.XB_ROOT);if(window.XB_RELOAD)url.searchParams.set('_reload',window.XB_RELOAD);if(optional&&!window.XB_WEB_IMAGES)url.searchParams.set('_optional','1');im.src=url.href}})}catch(error){if(optional)return null;if(attempt===1)throw error}}
-  })();shared.set(cacheKey,pending);const image=await pending;onProgress(++done,total,k);return [k,image];})).then(Object.fromEntries)}
+ // Limit retries to a single load scope; do not keep decoded maps across scenes.
+ function imageLoadScope(region='GLOBAL'){return {region,cache:new Map(),failed:new Set()}}
+ const recoveredImageUrls=new Map();let imageRetrySequence=0;
+ function imageDeadline(path,optional=false){const info=window.XB_IMAGE_INFO?.[path];return !optional&&info&&(info[0]*info[1]>=4000000||info[2]>=2*1024*1024)?60000:15000}
+ function decodeImage(url,path,{region,attempt,timeout,fresh,signal}){
+  return new Promise((resolve,reject)=>{
+   const controller=new AbortController(),im=new Image();let settled=false,objectUrl=null,stage='fetch',http=null;
+   function failure(code){return XBLoading.error(code,{region,resource:path,stage,http,attempt})}
+   const timer=setTimeout(()=>finish(failure('ASSET_TIMEOUT')),timeout);
+   const cancel=()=>finish(signal.reason);
+   function finish(error){
+    if(settled)return;settled=true;clearTimeout(timer);im.onload=im.onerror=null;signal?.removeEventListener('abort',cancel);
+    if(error){controller.abort();im.removeAttribute('src')}
+    if(objectUrl)URL.revokeObjectURL(objectUrl);
+    if(error)reject(error);else resolve(im)
+   }
+   if(signal?.aborted){cancel();return}
+   signal?.addEventListener('abort',cancel,{once:true});
+   im.onload=async()=>{
+    if(settled)return;stage='decode';
+    try{
+     if(im.decode)await im.decode();
+     if(settled)return;
+     const info=window.XB_IMAGE_INFO?.[path];
+     if(!im.naturalWidth||!im.naturalHeight||info&&(im.naturalWidth!==info[0]||im.naturalHeight!==info[1])){stage='validate';finish(failure('ASSET_ERROR'));return}
+     finish()
+    }catch{finish(failure('DECODE_ERROR'))}
+   };
+   im.onerror=()=>{stage='decode';finish(failure('DECODE_ERROR'))};
+   (async()=>{
+    try{
+     const response=await fetch(url,{cache:fresh?'reload':'default',signal:controller.signal});if(settled)return;
+     http=response.status;
+     if(!response.ok){stage='http';finish(failure('ASSET_ERROR'));return}
+     stage='body';const blob=await response.blob();if(settled)return;
+     stage='decode';objectUrl=URL.createObjectURL(blob);im.src=objectUrl
+    }catch{if(!settled)finish(failure(stage==='decode'?'DECODE_ERROR':'ASSET_ERROR'))}
+   })()
+  })
+ }
+ async function loadImages(paths,onProgress=()=>{},scope=imageLoadScope(),signal){
+  const specs=Object.entries(paths).map(([k,source])=>{const spec=typeof source==='string'?{path:source}:source;return [k,spec,spec.path+':'+!!spec.optional]});
+  const unique=new Map();for(const [k,spec,key]of specs)if(!unique.has(key))unique.set(key,{k,spec});
+  let done=0;const results=new Map();
+  async function load({path,optional=false},key){
+   if(signal?.aborted)throw signal.reason;
+   if(scope.cache.has(key))return scope.cache.get(key);
+   const pending=(async()=>{
+    if(window.XB_WEB_IMAGES&&!window.XB_WEB_IMAGES.has(path)){
+     if(optional)return null;throw XBLoading.error('ASSET_ERROR',{region:scope.region,resource:path,stage:'manifest'})
+    }
+    for(let attempt=1;attempt<=(optional?1:2);attempt++){
+     const fresh=scope.failed.has(path),url=new URL(path,window.XB_ROOT);
+     if(window.XB_RELOAD)url.searchParams.set('_reload',window.XB_RELOAD);
+     if(optional&&!window.XB_WEB_IMAGES)url.searchParams.set('_optional','1');
+     if(fresh)url.searchParams.set('_retry',Date.now().toString(36)+'-'+(++imageRetrySequence));
+     else if(recoveredImageUrls.has(path))url.searchParams.set('_retry',recoveredImageUrls.get(path));
+     try{
+      const image=await decodeImage(url.href,path,{region:scope.region,attempt,timeout:imageDeadline(path,optional),fresh,signal});
+      if(fresh)recoveredImageUrls.set(path,url.searchParams.get('_retry'));
+      scope.failed.delete(path);return image
+     }catch(e){
+      if(signal?.aborted)throw signal.reason;
+      scope.failed.add(path);XBLoading.report(e);
+      if(optional)return null;if(attempt===2)throw e
+     }
+    }
+   })();
+   scope.cache.set(key,pending);
+   try{return await pending}catch(e){if(scope.cache.get(key)===pending)scope.cache.delete(key);throw e}
+  }
+  // Wait for sibling requests to settle before exposing retry. Successful ones
+  // stay available inside this scope, failed ones alone are requested again.
+  const settled=await Promise.allSettled([...unique].map(async([key,{k,spec}])=>{
+   const image=await load(spec,key);if(signal?.aborted)throw signal.reason;results.set(key,image);onProgress(++done,unique.size,k)
+  }));
+  const bad=settled.find(r=>r.status==='rejected');if(bad)throw bad.reason;
+  return Object.fromEntries(specs.map(([k,spec,key])=>[k,results.get(key)]))
+ }
  function shape(c,s){c.beginPath();if(s.type==='rect')c.rect(s.x,s.y,s.width,s.height);else{s.points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath()}}
   // Alpha occupancy of the shipped E (internal C) and G lamp overlays on the 1024 px tile grid.
   // Recheck this table whenever either PNG is replaced.
@@ -338,7 +411,7 @@ function createXBEngine(){
    'scenery-C-lamps':{width:2700,height:3900,empty:[]},
    'scenery-G-lamps':{width:3900,height:3900,empty:[15]}
   };
-  async function prepareWorldImages(images,data,onProgress=()=>{}){
+  async function prepareWorldImages(images,data,onProgress=()=>{},signal){
   if(typeof createImageBitmap!=='function')return;
   const specs=new Map(),add=(key,bounds=null,sparse=false)=>{if(images[key]&&!images[key].worldTiles)specs.set(key,{bounds,sparse})};
   for(const m of Object.values(data.regions))if(m.status==='active'&&!m.render.fullView){
@@ -351,10 +424,11 @@ function createXBEngine(){
   const canvas=document.createElement('canvas');canvas.width=canvas.height=1024;const c=canvas.getContext('2d',{willReadFrequently:true});c.imageSmoothingEnabled=false;
   // Native-resolution tiles avoid oversized GPU textures. Transparent overlay
   // tiles are omitted; PNG bytes and every visible pixel remain unchanged.
-   let prepared=0;for(const [key,{bounds,sparse}]of specs){const im=images[key],b=bounds||{x:0,y:0,width:im.width,height:im.height},tiles=[];
+   try{let prepared=0;for(const [key,{bounds,sparse}]of specs){const im=images[key],b=bounds||{x:0,y:0,width:im.width,height:im.height},tiles=[];
     const layout=appleTouchWebKit&&lampTiles[key];
     const knownLayout=layout&&im.width===layout.width&&im.height===layout.height;
     try{for(let y=b.y;y<b.y+b.height;y+=1024)for(let x=b.x;x<b.x+b.width;x+=1024){const width=Math.min(1024,b.x+b.width-x),height=Math.min(1024,b.y+b.height-y);if(width<=0||height<=0)continue;
+      if(signal?.aborted)throw signal.reason;
       if(knownLayout&&layout.empty.includes(y/1024*Math.ceil(b.width/1024)+x/1024))continue;
      // Snapshot a bounded canvas, avoiding repeated full PNG decoding for each tile.
      c.clearRect(0,0,width,height);c.drawImage(im,x,y,width,height,0,0,width,height);
@@ -375,10 +449,12 @@ function createXBEngine(){
       }
      }
      const w=right-left,h=bottom-top;
-     tiles.push({x:x+left,y:y+top,width:w,height:h,source:await createImageBitmap(canvas,left,top,w,h)});
+     const source=await XBLoading.until(createImageBitmap(canvas,left,top,w,h),signal,bitmap=>bitmap.close());
+     if(signal?.aborted){source.close();throw signal.reason}
+     tiles.push({x:x+left,y:y+top,width:w,height:h,source});
     }images[key]={width:im.width,height:im.height,worldTiles:tiles};
-   }catch{for(const tile of tiles)tile.source.close();/* Original image remains a safe fallback. */}onProgress(++prepared,specs.size,key);
-  }canvas.width=canvas.height=1;
+   }catch{for(const tile of tiles)tile.source.close();if(signal?.aborted)throw signal.reason;/* Original image remains a safe fallback. */}onProgress(++prepared,specs.size,key);
+  }}finally{canvas.width=canvas.height=1}
  }
  // The existing synthesized hint tone and mechanisms share one unlocked context.
  class Sound{
@@ -387,7 +463,7 @@ function createXBEngine(){
   play(kind,config={}){try{const audio=this.audio;if(!audio||audio.state!=='running'){this.record('sound-unavailable',{kind,reason:'audio context requires user gesture'});return false}const now=audio.currentTime;if(now-(this.last.get(kind)??-Infinity)<.12)return false;this.last.set(kind,now);const hint=kind==='hint',duration=hint?(config.durationSeconds??.14):kind==='gate-fall'?.45:.65,tone=audio.createOscillator(),gain=audio.createGain();tone.type=hint?'sine':'triangle';tone.frequency.setValueAtTime(hint?(config.frequency??880):kind==='gate-fall'?170:90,now);if(!hint)tone.frequency.exponentialRampToValueAtTime(kind==='gate-fall'?55:180,now+duration);gain.gain.setValueAtTime(.001,now);gain.gain.linearRampToValueAtTime(hint?.045:.065,now+.015);gain.gain.exponentialRampToValueAtTime(.001,now+duration);tone.connect(gain);gain.connect(audio.destination);tone.start(now);tone.stop(now+duration);tone.onended=()=>{tone.disconnect();gain.disconnect()};this.record('event-sound',{kind,duration});return true}catch(e){this.record('sound-unavailable',{kind,reason:e.message});return false}}
  }
  class Renderer{
-  constructor(canvas,m,images,config){this.canvas=canvas;this.ctx=canvas.getContext('2d');this.images=images;this.config=config;this.debug=false;this.camera={x:0,y:0};this.viewScale=1;this.layerCache=new Map();this.quizFloorCache=new Map();this.setRegion(m);this.surfaceObserver=new ResizeObserver(()=>this.syncSurface());this.surfaceObserver.observe(canvas.parentElement)}
+  constructor(canvas,m,images,config){this.canvas=canvas;this.ctx=canvas.getContext('2d');this.images=images;this.config=config;this.camera={x:0,y:0};this.viewScale=1;this.layerCache=new Map();this.quizFloorCache=new Map();this.setRegion(m);this.surfaceObserver=new ResizeObserver(()=>this.syncSurface());this.surfaceObserver.observe(canvas.parentElement)}
   setRegion(m){this.cameraDirector?.cancel(true);this.followCamera=null;active=m;prepareMap(m);warmNavigation(m);this.map=m;this.cameraSnap=true;this.layerCache.clear();this.walls=getWalls(m);document.body.dataset.region=m.id;this.resize()}
   resize(){const mobile=innerWidth<=700||matchMedia('(pointer:coarse)').matches,land=mobile&&innerWidth>innerHeight;
    this.logicalWidth=this.map.render.fullView?800:land?640:mobile?384:DESKTOP_VIEW_WIDTH;
@@ -443,11 +519,11 @@ function createXBEngine(){
    const mean=(m,s)=>actors.reduce((sum,p)=>sum+this.actorMetrics(p,s,m,this.config.characters[p.id].followReferenceScale??this.config.characters[p.id].displayScale).height,0)/actors.length;
    return (base*hallScale/mean(hub,hallScale))*mean(map,scale)/scale;
   }
-  sceneLayer(key){
+  sceneLayer(key,terrainVisible=null){
    const im=this.images[key];if(!im)return;
    const c=this.ctx,cv=this.canvas,m=this.map;
    if(!m.render.fullView||this.cameraDirector?.active||(this.cinematicZoom??1)!==1){
-    if(key==='ground-'+m.id&&im.worldTiles)this.drawGroundTiles(c,im.worldTiles);
+    if(key==='ground-'+m.id&&im.worldTiles)this.drawGroundTiles(c,im.worldTiles,terrainVisible);
     else this.worldImage(c,im);
     return;
    }
@@ -459,8 +535,16 @@ function createXBEngine(){
    }
    c.save();c.setTransform(1,0,0,1,0,0);c.drawImage(cached.surface,-this.camera.x*this.viewScale,-this.camera.y*this.viewScale);c.restore();
   }
-  drawGroundTiles(c,tiles){
+  drawGroundTiles(c,tiles,terrainVisible=null){
    const {x:cameraX,y:cameraY}=this.camera,scale=this.viewScale;
+   let raster=null,warmed=false;
+   if(androidChromium&&this.map.id==='G'&&this.cinematicZoom===1&&!this.cameraDirector?.active&&c.imageSmoothingEnabled===false){
+    raster=this.layerCache.get('ground-G:1x');
+    if(raster?.tiles!==tiles){
+     raster={tiles,draws:new Map(),bytes:0,disabled:false};
+     this.layerCache.set('ground-G:1x',raster);
+    }
+   }
    // Adjacent ground tiles must share the same device-pixel edge when the
    // camera or zoom puts their common boundary between pixels.
    c.save();c.setTransform(1,0,0,1,0,0);
@@ -469,7 +553,30 @@ function createXBEngine(){
     const x=Math.round((tile.x-cameraX)*scale),y=Math.round((tile.y-cameraY)*scale);
     const right=Math.round((tile.x+tile.width-cameraX)*scale);
     const bottom=Math.round((tile.y+tile.height-cameraY)*scale);
-    if(right>x&&bottom>y)c.drawImage(tile.source,x,y,right-x,bottom-y);
+    const width=right-x,height=bottom-y;
+    if(width<=0||height<=0)continue;
+    const key=raster&&tile.x+','+tile.y+':'+width+'x'+height;
+    let cached=raster?.draws.get(key);
+    if(cached?.context.isContextLost?.()){
+     raster.draws.delete(key);raster.bytes-=width*height*4;cached=null;
+    }
+    if(!cached&&raster&&!raster.disabled&&!warmed&&raster.bytes+width*height*4<=6*1024*1024){
+     // Same integer destination size and nearest sampling, warmed one tile per frame.
+     warmed=true;
+     try{
+      const surface=document.createElement('canvas');surface.width=width;surface.height=height;
+      const context=surface.getContext('2d');
+      if(context&&!context.isContextLost?.()){
+       context.imageSmoothingEnabled=false;
+       context.drawImage(tile.source,0,0,width,height);
+       cached={surface,context};raster.draws.set(key,cached);raster.bytes+=width*height*4;
+      }else raster.disabled=true;
+     }catch{raster.disabled=true}
+    }
+    // Preserve the original cache population and sampling even for fully masked tiles.
+    if(terrainVisible&&!terrainVisible(tile))continue;
+    if(cached)c.drawImage(cached.surface,x,y);
+    else c.drawImage(tile.source,x,y,width,height);
    }
    c.restore();
   }
@@ -485,7 +592,6 @@ function createXBEngine(){
   }
   imagePatch(c,im,b){if(im.worldTiles){for(const t of im.worldTiles){const x=Math.max(t.x,b.x),y=Math.max(t.y,b.y),right=Math.min(t.x+t.width,b.x+b.width),bottom=Math.min(t.y+t.height,b.y+b.height);if(right>x&&bottom>y)c.drawImage(t.source,x-t.x,y-t.y,right-x,bottom-y,x-b.x,y-b.y,right-x,bottom-y)}}else c.drawImage(im,b.x,b.y,b.width,b.height,0,0,b.width,b.height)}
   screenToWorld(clientX,clientY){const r=this.canvas.getBoundingClientRect();return {x:this.camera.x+(clientX-r.left)*this.canvas.width/r.width/this.viewScale,y:this.camera.y+(clientY-r.top)*this.canvas.height/r.height/this.viewScale}}
-  toggleDebug(){this.debug=!this.debug;return this.debug}
   fadedQuizFloor(stage){
    const spec=stage.floorAppearance;if(!spec)return;const image=this.images['ground-'+this.map.id];if(!image)return;
    const b=spec.bounds,key=this.map.id+':'+stage.stageId+':'+JSON.stringify(spec);let patch=this.quizFloorCache.get(key);
@@ -516,7 +622,7 @@ function createXBEngine(){
    if(m.id==='HUB'&&m.render.fullView&&!options.export&&document.body.classList.contains('touch-device')&&h<m.worldHeight){
     cy=Math.max(0,Math.min(m.worldHeight-h,state.leader.y-h/2));
    }
-   this.followCamera={x:cx,y:cy};const view=!options.export&&this.cameraDirector?.view({x:cx,y:cy,scale,width:w,height:h});if(view){cx=view.x;cy=view.y;scale=view.scale;w=view.width;h=view.height}this.cinematicZoom=view?.zoom||1;this.camera={x:cx,y:cy};this.viewScale=scale;c.clearRect(0,0,cv.width,cv.height);c.save();c.scale(scale,scale);c.translate(-cx,-cy);this.sceneLayer('ground-'+m.id);if(m.id==='HUB')this.ending?.draw(c);this.quizMarkers(state,true);this.cooperation?.drawFloor(c);
+   this.followCamera={x:cx,y:cy};const view=!options.export&&this.cameraDirector?.view({x:cx,y:cy,scale,width:w,height:h});if(view){cx=view.x;cy=view.y;scale=view.scale;w=view.width;h=view.height}this.cinematicZoom=view?.zoom||1;this.camera={x:cx,y:cy};this.viewScale=scale;const terrainVisible=androidChromium&&m.id==='G'&&this.cinematicZoom===1&&!options.export?this.mazeG?.terrainVisibility(state):null;c.clearRect(0,0,cv.width,cv.height);c.save();c.scale(scale,scale);c.translate(-cx,-cy);this.sceneLayer('ground-'+m.id,terrainVisible);if(m.id==='HUB')this.ending?.draw(c);this.quizMarkers(state,true);this.cooperation?.drawFloor(c);
    if(m.id==='E')this.mazeE.draw(c,time);
    if(m.id==='G')this.mazeG.drawGate(c);
    const objects=full?[]:[...this.walls];
@@ -542,10 +648,17 @@ function createXBEngine(){
    // In F/H the bracket is painted directly on the wall. Only its core can
    // overlap a sprite behind it, never the surrounding wall or lighting.
    if(m.construction)for(const f of fixtures.filter(actorsBehind))objects.push({kind:'painted-torch',bounds:f.fixture,depth:f.y+f.height});
-   const paintLampLayer=(layer)=>{
+   const paintLampLayer=(layer,clipBounds=null)=>{
     if(layer==='hall')this.sceneLayer('foreground-HUB');
     else if(layer==='blue-lamps')this.dungeon.drawBlueLayer(c);
     else if(m.id==='C')this.cooperation.drawLamps(c);
+     else if(androidChromium&&m.id==='G'&&(clipBounds||terrainVisible)&&im['scenery-G-'+layer]?.worldTiles){
+      // Keep the original tile sampling. Skip draws outside the torch clip or under opaque fog.
+      const margin=1/scale,b=clipBounds&&{x:clipBounds.x-margin,y:clipBounds.y-margin,
+       width:clipBounds.width+2*margin,height:clipBounds.height+2*margin};
+      for(const tile of im['scenery-G-'+layer].worldTiles)
+       if(this.visible(tile)&&(!b||overlap(tile,b))&&(!terrainVisible||terrainVisible(tile)))c.drawImage(tile.source,tile.x,tile.y);
+     }
     else this.sceneLayer('scenery-'+m.id+'-'+layer);
    };
    for(const layer of (m.id==='HUB'?['hall']:(m.foregroundLayers||[]).map(l=>l.id))){
@@ -567,7 +680,7 @@ function createXBEngine(){
      this.worldImage(c,im['ground-'+m.id],b);c.restore();continue;
     }
     if(o.kind==='torch-slice'){
-     const b=o.bounds;c.save();c.beginPath();c.rect(b.x,b.y,b.width,b.height);c.clip();paintLampLayer(o.layer);c.restore();continue;
+     const b=o.bounds;c.save();c.beginPath();c.rect(b.x,b.y,b.width,b.height);c.clip();paintLampLayer(o.layer,b);c.restore();continue;
     }
     if(o.kind.startsWith('d-'))this.dungeon.drawObject(c,o,im);if(o.kind==='c-gate')this.cooperation.drawObject(c,o);
     if(o.kind==='wall')c.drawImage(o.front?im.wall:im.cap,o.x,o.y-72);
@@ -599,26 +712,9 @@ function createXBEngine(){
    c.textAlign='center';
    this.quizMarkers(state,false);
    if(m.exit&&m.background.mode!=='complete'){const p=center(m.exit,m);c.font='bold 12px monospace';c.fillStyle='#e4d29a';c.fillText('EXIT '+m.id,p.x,p.y-28)}
-   if(this.debug){
-    c.fillStyle='rgba(235,57,64,.36)';c.fillRect(0,0,m.worldWidth,m.worldHeight);c.fillStyle='rgba(45,214,130,.38)';c.strokeStyle='#76efb5';c.lineWidth=full?4:1;
-    if(m.collision.type==='grid'){for(let y=0;y<m.height;y++)for(let x=0;x<m.width;x++)if(walkable(m,x,y,state.gateOpen))c.fillRect(x*t,y*t,t,t)}
-    else{for(const s of m.collision.walkable){shape(c,s);c.fill();c.stroke()}c.fillStyle='rgba(235,57,64,.65)';for(const s of m.collision.blocked){shape(c,s);c.fill()}}
-    if(m.gate?.worldBounds&&!state.gateOpen){shape(c,m.gate.worldBounds);c.fillStyle='rgba(235,57,64,.7)';c.fill();c.strokeStyle='#ff6870';c.stroke()}
-    for(const event of [...(m.choices||[]),...(m.quizStages||[]),m.exit].filter(e=>e?.triggerWorld)){shape(c,event.triggerWorld);c.strokeStyle=choiceEnabled(m,event,state)?'#ffe585':'#8d969a';c.lineWidth=3;c.stroke()}
-    for(const link of m.navigationLinks||[]){shape(c,link.trigger);c.strokeStyle='#74dfff';c.lineWidth=4;c.stroke()}
-    for(const p of m.portals){const locked=m.id!=='HUB'&&!m.construction&&p.destination==='HUB';shape(c,p.trigger);c.fillStyle=locked?'rgba(141,150,154,.25)':'rgba(255,207,52,.58)';c.fill();c.strokeStyle=locked?'#8d969a':'#ffe585';c.stroke();c.fillStyle=locked?'#bec7ca':'#fff2b2';c.font='bold '+(full?64:14)+'px monospace';c.fillText(locked?'LOCKED':p.id,p.trigger.x+p.trigger.width/2,p.trigger.y+p.trigger.height/2+(full?20:4))}
-    for(const p of [state.leader,state.follower]){const r=footRect(m,p.x,p.y,p.id);c.strokeStyle=allowed(m,p.x,p.y,p.id,state.gateOpen)?'#e8ffff':'#ff42df';c.lineWidth=full?5:2;c.strokeRect(r.x,r.y,r.width,r.height);c.fillStyle='#73f4ff';c.fillRect(p.x-(full?5:2),p.y-(full?5:2),full?10:4,full?10:4)}
-    const d=this.companion?.detached||this.companion?.approach;if(d){c.strokeStyle='#74dfff';c.lineWidth=full?7:2;c.beginPath();c.moveTo(state.follower.x,state.follower.y);for(const p of d.route.slice(d.index))c.lineTo(p.x,p.y);c.stroke();const goal=d.state==='proximity'&&d.proximityGoal?d.proximityGoal:center(d.target.node,m);c.strokeStyle='#ffe57f';c.beginPath();c.arc(goal.x,goal.y,full?24:8,0,Math.PI*2);c.stroke()}
-    this.dungeon?.drawDebug(c,state);this.cooperation?.drawDebug(c,state);
-   }
    this.cooperation?.drawRoomMask(c);c.restore();
-   const behavior=document.getElementById('behaviorReadout');if(behavior){const shown=this.debug;if(behavior.hidden===shown)behavior.hidden=!shown;if(shown){const snapshot=this.companion?.snapshot(),d=snapshot?.detached,states={announcing:'出発前の会話',traveling:'目的地へ移動中',observing:'観察中',sleeping:'睡眠中',pausing:'周囲を見ている',waiting:'待機中',blocked:'経路を再確認',reuniting:'合流の会話'};const text=this.companion?.debugText()||'エクス：通常の追従';if(behavior.textContent!==text)behavior.textContent=text}}
-   const readout=document.getElementById('debugReadout');if(readout){if(readout.hidden!==!this.debug)readout.hidden=!this.debug;if(this.debug){const event=this.map.choice?.triggerWorld,coverage=event?' · 選角 '+event.x+'–'+(event.x+event.width)+' / y'+event.y+'–'+(event.y+event.height):'';const text='v'+window.XB_DATA.manifest.version+' · '+m.id+coverage+' · '+state.leader.id+' 腳點 '+Math.round(state.leader.x)+', '+Math.round(state.leader.y);if(readout.textContent!==text)readout.textContent=text}}
-  }
-  preview(s,people=false){const cv=this.canvas,old={w:cv.width,h:cv.height},view=this.map.render.fullView;cv.width=this.map.worldWidth;cv.height=this.map.worldHeight;this.ctx.imageSmoothingEnabled=false;
-   try{this.map.render.fullView=true;this.draw(s,0,{people,export:true});return cv.toDataURL('image/png')}finally{this.map.render.fullView=view;cv.width=old.w;cv.height=old.h;this.ctx.imageSmoothingEnabled=false}
   }
  }
-  return {appleTouchWebKit,releaseNavigation(m){const entry=navigationRasters.get(m);entry?.worker?.terminate();navigationRasters.delete(m)},PartySpacing,partyGap,partySeparated,get T(){return size(active)},center,tile,walkable,pathfind,worldRoute,legacyWorldRoute,routeDistance,prepareMap,allowed,footRect,contains,overlap,choiceEnabled,segmentAllowed,interactionDistance,FollowerTrail,animate,loadImages,Renderer,Sound,warmNavigation,navigationReady,prepareWorldImages};
+  return {appleTouchWebKit,releaseNavigation(m){const entry=navigationRasters.get(m);entry?.worker?.terminate();navigationRasters.delete(m)},PartySpacing,partyGap,partySeparated,get T(){return size(active)},center,tile,walkable,pathfind,worldRoute,legacyWorldRoute,routeDistance,prepareMap,allowed,footRect,contains,overlap,choiceEnabled,segmentAllowed,interactionDistance,FollowerTrail,animate,loadImages,imageLoadScope,imageDeadline,Renderer,Sound,warmNavigation,navigationReady,prepareWorldImages};
 }
 window.XBEngine=createXBEngine();
